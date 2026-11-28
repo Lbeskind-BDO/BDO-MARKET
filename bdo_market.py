@@ -225,6 +225,20 @@ def summary_text(n=8, min_price=100000):
         parts.append(f"[{title}]\n" + "\n".join(lines))
     return "\n\n".join(parts)
 
+def item_names():
+    """거래소 품목 id -> 이름 (재고 0인 품목 포함)"""
+    c = conn()
+    try: return {r[0]: r[1] for r in c.execute("SELECT id,name FROM items")}
+    finally: c.close()
+
+def inactive_ids(ids):
+    """지금 거래소 재고가 0인(매물 없는) 품목 id 집합"""
+    ids = list(ids)
+    if not ids: return set()
+    c = conn()
+    try: return {r[0] for r in c.execute(f"SELECT id FROM items WHERE active=0 AND id IN ({','.join('?' * len(ids))})", ids)}
+    finally: c.close()
+
 def reco_candidates(exclude=(), min_price=100000):
     """AI 추천 후보: 거래대금 상위 + 7일 급등/급락 (이미 보는 종목 제외)"""
     seen = {}

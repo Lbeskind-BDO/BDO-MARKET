@@ -1079,10 +1079,11 @@ class BDOTerminalApp:
         tk.Label(self.result_container, text="[시스템] 흑정령이 연구소를 터는 중...", bg=BDO_PANEL_BG, fg=BDO_TEXT, font=("Malgun Gothic", 12)).pack(pady=10)
         threading.Thread(target=self.run_analysis, args=(user_key, force), daemon=True).start()
 
-    def extract_relevant(self, text, limit=6000):
+    def extract_relevant(self, text, limit=9000):
         """패치노트 전문에서 거래소/아이템/수익 관련 줄만 (앞뒤 1줄 포함) 추려 토큰 절약 + 뒤쪽 내용 누락 방지"""
         kws = ["거래소", "은화", "아이템", "재료", "드롭", "획득", "보상", "사냥터", "제작", "가공", "블랙스톤", "결정",
-               "파편", "카프라스", "흑결정", "기억", "수수료", "판매", "구매", "교환", "상자", "주화", "경험치"]
+               "파편", "카프라스", "흑결정", "기억", "수수료", "판매", "구매", "교환", "상자", "주화", "경험치",
+               "요리", "연금", "조합", "삭제", "제거", "변경", "의뢰", "지급", "거래", "레시피", "숙련도", "공식 서버"]
         names = list(core.get_watch_items())
         lines = [l.strip() for l in text.split("\n") if l.strip() and re.search("[가-힣]", l)]   # 영문 중복 문단 제외
         keep = set()
@@ -1120,7 +1121,7 @@ class BDOTerminalApp:
             link = href if href.startswith("http") else base + href
 
             cache = core.load_cfg().get("ai_cache", {})
-            cached = (not force) and cache.get("url") == link and cache.get("result")
+            cached = (not force) and cache.get("url") == link and cache.get("v") == 2 and cache.get("result")
             if cached:
                 resp_text = cache["result"]
             else:
@@ -1133,20 +1134,27 @@ class BDOTerminalApp:
 
                 system_prompt = """너는 검은사막의 탐욕스럽고 장난기 많은 '흑정령'이다.
 
-[★절대 규칙★]
-1. '흑랑', '금수랑', '워리어' 같은 직업명, 스킬(기술) 변경, 클래스 밸런스 패치는 아이템이 아니다. 100% 무시해라.
-2. 패치노트에서 오직 '거래소 시세에 영향을 주는 재료/장비 아이템', '사냥터 은화 수익', '거래소 시스템(수수료 등)'만 찾아라.
-3. 아래 [내 감시 종목]과 직접 관련된 내용이면 반드시 그 종목명을 제목에 넣어라. 없는 내용을 지어내지 마라.
-4. 조건에 맞는 내용이 단 하나도 없으면 딱 한 줄 'NO_ITEM' 만 출력하고 종료해라.
+[규칙]
+1. 직업명·스킬·클래스 밸런스·몬스터 난이도·UI/그래픽/버그 수정은 시세와 무관하니 무시해라.
+2. 아래 항목은 직접이든 간접이든 거래소 수요·공급에 영향을 줄 수 있으니 반드시 검토해라: 신규/변경 조합식·의뢰가 요구하는 재료, 요리·연금 등 생활 컨텐츠에서 새로 얻는 아이템(거래 불가여도 제작 횟수가 늘어 재료 수요가 늘 수 있음), 아이템 삭제·변환, 거래소 등록 가능 여부 변경, 획득처 변경, 사냥터 은화 수익, 거래소 시스템(수수료 등).
+3. 근거는 [패치노트 발췌]와 [글에 언급된 아이템의 시세·제작 정보]에 있는 것만 써라. 현재가·재고·변동 수치는 제공된 값만 인용하고, 없는 수치나 레시피는 지어내지 마라. 데이터가 없으면 '시세 데이터 없음'이라고 써라.
+4. 필요 인원·수량을 알 수 없으므로 상승/하락을 단정하지 말고 '상승 가능/하락 가능/불확실'로 추정임을 밝히고, 지켜볼 지표(재고·거래량)를 한 마디 덧붙여라.
+5. 연구소 업데이트는 공식 서버에 나중에 반영된다. 글에 공식 서버 반영일이 적힌 항목만 날짜를 쓰고, 적히지 않았으면 '공식 반영일 미정'이라고 써라.
+6. 검토할 항목이 정말 하나도 없을 때만 한 줄 'NO_ITEM' 만 출력해라.
 
-[정상 출력 포맷: 최대 4줄, 각 줄은 '제목|설명']
-히히! 파트너, [실제 아이템명] 냄새가 나! 은화 준비해!|[패치 내용 1문장] 시세 영향(추정): [상승/하락/불확실 + 이유 1문장]"""
-                user_prompt = f"[내 감시 종목 현황]\n{self.market_context()}\n\n[패치노트 발췌: {src_title}]\n{patch}"
+[출력: 최대 5줄, 각 줄은 '제목|설명']
+제목은 '히히! 파트너, [핵심 아이템·재료명] 냄새가 나!' 형식으로 쓰고, 설명은 [패치 내용 1문장] + [시세 영향 추정과 근거(제공된 수치 인용) 1~2문장] + [반영일] 순서로 써라."""
+                try:
+                    import bdo_recipe
+                    ctx = bdo_recipe.context(text)
+                except Exception as e:
+                    core.log(f"레시피 조회 실패: {e!r}"); ctx = ""
+                user_prompt = f"[내 감시 종목 현황]\n{self.market_context()}\n\n[글에 언급된 아이템의 시세·제작 정보]\n{ctx or '(없음)'}\n\n[패치노트 발췌: {src_title}]\n{patch}"
                 import bdo_ai
                 resp_text, prov = bdo_ai.ask(system_prompt, user_prompt); core.log(f"AI 분석 완료: {prov}")
                 if "NO_ITEM" in resp_text and "|" not in resp_text:
                     resp_text = "히히! 파트너, 이번 업데이트는 돈 냄새가 하나도 안 나! 사냥이나 하러 가자!|거래소 시세나 수익에 영향을 주는 아이템 패치가 없습니다."
-                core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title}))
+                core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title, "v": 2}))
             self.root.after(0, self.build_news_ui, resp_text, src_title + ("  (저장된 분석 · ↻로 다시 분석)" if cached else ""))
             self.root.after(0, lambda: self.bs_quote_label.config(text="히히! 분석 끝났어! 아래 글자를 눌러봐!"))
         except Exception as e:
