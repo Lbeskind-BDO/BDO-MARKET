@@ -213,6 +213,7 @@ class BDOTerminalApp:
         self.rebuild_list_keep()          # 저장된 데이터로 즉시 화면 표시
         self.update_status()
         self.refresh_market()             # 이후 백그라운드에서 최신화
+        self.root.after(5000, self.sync_watch_loop)
 
     def refresh_market(self):
         if self.refreshing: return
@@ -229,6 +230,14 @@ class BDOTerminalApp:
         self.refreshing = False
         self.reload_db(); self.rebuild_list_keep(); self.update_status()
         self.root.after(600000, self.refresh_market)      # 앱이 켜져 있는 동안 10분마다 자체 갱신
+
+    def sync_watch_loop(self):
+        """웹앱 등 다른 기기에서 바꾼 관심종목을 1분마다 가져온다"""
+        def job():
+            if core.watch_pull() and not self.refreshing:
+                self.root.after(0, self.refresh_market)
+        threading.Thread(target=job, daemon=True).start()
+        self.root.after(60000, self.sync_watch_loop)
 
     def watch_db(self):
         """백그라운드 수집기가 DB를 갱신하면 화면에 자동 반영"""

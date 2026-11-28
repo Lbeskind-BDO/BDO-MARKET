@@ -113,6 +113,7 @@ export default {
         if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
         const CC = { "Cache-Control": "no-store" };
         const raw = async k => { const t = await env.MK.get(k); return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", ...CC } }) : J({ error: "no data yet" }, 404); };
+        if (path === "/data/watch") { const r = await env.DB.prepare("SELECT ids,ts FROM watch WHERE code=?").bind(norm(req.headers.get("X-Code"))).first(); return J({ ids: r ? JSON.parse(r.ids) : [], ts: r ? r.ts : 0 }); }
         if (path === "/data/latest") return raw("latest");
         if (path === "/data/rank") return raw("rank");
         if (path === "/data/days") return raw("days");
@@ -174,6 +175,12 @@ export default {
       const used = (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE code=?").bind(c).first()).n;
       try { await ensureBatch(env); } catch {}
       return J({ token: await hmac(env.SIGN_KEY, c + "." + device), used, max: d.max });
+    }
+    if (path === "/watch") {     // 관심종목 동기화: 초대코드 단위로 저장(앱·웹앱 공유)
+      if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 300);
+      await env.DB.prepare("INSERT INTO watch(code,ids,ts) VALUES(?1,?2,?3) ON CONFLICT(code) DO UPDATE SET ids=?2, ts=?3").bind(norm(req.headers.get("X-Code")), JSON.stringify(ids), Date.now()).run();
+      return J({ ok: true, n: ids.length });
     }
     if (path === "/check") {
       return await verify(env, b.code, b.device, b.token) ? J({ ok: true }) : J({ error: "인증이 만료되었거나 해제되었습니다." }, 403);

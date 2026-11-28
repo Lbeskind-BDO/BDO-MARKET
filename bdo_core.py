@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """BDO 흑정령의 암시장 - 공용 코어 (메인 앱 + 백그라운드 수집기가 함께 사용)"""
-import os, sys, json, ssl, time, base64, shutil, subprocess, urllib.request, urllib.error
+import os, sys, json, threading, ssl, time, base64, shutil, subprocess, urllib.request, urllib.error
 from datetime import date, datetime, timedelta, timezone
 
 FROZEN = getattr(sys, "frozen", False)
@@ -113,9 +113,50 @@ def get_watch_items():
 
 def watch_add(name, item_id):
     mutate_cfg(lambda c: c.setdefault("watch", {}).__setitem__(name, int(item_id)))
+    watch_push()
 
 def watch_remove(name):
     mutate_cfg(lambda c: c.get("watch", {}).pop(name, None))
+    watch_push()
+
+# ---- 관심종목 서버 동기화 (초대코드 단위: 데스크톱 앱 <-> 웹앱)
+def _srv_req(path, payload=None):
+    import bdo_license as lic, bdo_version as ver
+    base = (load_cfg().get("api_base") or ver.API_BASE).rstrip("/")
+    req = urllib.request.Request(base + path, data=None if payload is None else json.dumps(payload).encode(), method="GET" if payload is None else "POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "BDOMarket/" + ver.VERSION, **lic.headers()})
+    with urllib.request.urlopen(req, timeout=15) as r: return json.loads(r.read().decode())
+
+def watch_push():
+    def job():
+        try: _srv_req("/watch", {"ids": list(get_watch_items().values())})
+        except Exception as e: log(f"관심종목 업로드 실패: {e!r}")
+    threading.Thread(target=job, daemon=True).start()
+
+def _item_name(i):
+    try:
+        import bdo_market as mk
+        c = mk.conn()
+        try: r = c.execute("SELECT name FROM items WHERE id=?", (i,)).fetchone()
+        finally: c.close()
+        return r[0] if r and r[0] else None
+    except Exception: return None
+
+def watch_pull():
+    """서버 목록을 가져와 로컬과 다르면 반영. 바뀌었으면 True. 서버에 아직 없으면 로컬을 올린다."""
+    try:
+        j = _srv_req("/data/watch")
+        local = get_watch_items()
+        if not j.get("ts"): _srv_req("/watch", {"ids": list(local.values())}); return False
+        ids = j.get("ids") or []
+        if not ids or ids == list(local.values()): return False
+        id2name = {v: k for k, v in local.items()}
+        new = {}
+        for i in ids: new[id2name.get(i) or _item_name(i) or f"ID {i}"] = i
+        mutate_cfg(lambda c: c.__setitem__("watch", new))
+        return True
+    except Exception as e:
+        log(f"관심종목 동기화 실패: {e!r}"); return False
 
 def new_rec():
     return {"history_dates": [], "history_price": [], "history_stock": [], "history_sales": [],
