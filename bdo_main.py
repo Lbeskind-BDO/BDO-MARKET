@@ -266,6 +266,7 @@ class BDOTerminalApp:
     def apply_filter(self, items):
         q = self.f_q.get().strip().lower()
         out = [n for n in items if q in n.lower()] if q else list(items)
+        if self.f_hold: out = [n for n in out if self.rec(n).get("qty", 0) > 0]
         for k, (lo, hi) in self.f_rng.items():
             def ok(n):
                 v = self.metric(n, k)
@@ -289,6 +290,7 @@ class BDOTerminalApp:
         self.f_sort_btn.config(text=f"{nm} ▾")
         self.f_dir_btn.config(text="↓" if self.f_desc else "↑")
         self.f_rng_btn.config(fg="#a78bfa" if self.f_rng else BDO_GOLD_LIGHT, text=f"조건{'●' if self.f_rng else ''}")
+        self.f_hold_btn.config(fg="#a78bfa" if self.f_hold else BDO_GOLD_LIGHT, text=f"보유{'●' if self.f_hold else ''}")
 
     def sort_menu(self):
         m = tk.Menu(self.root, tearoff=0, bg="#1e1c24", fg=BDO_TEXT, activebackground="#8b5cf6", activeforeground="white", bd=0, font=("Malgun Gothic", 10))
@@ -297,6 +299,51 @@ class BDOTerminalApp:
 
     def set_sort(self, v):
         self.f_sort = v; self._sync_filter_ui(); self.rebuild_list_keep()
+
+    def toggle_hold(self):
+        self.f_hold = not self.f_hold; self._sync_filter_ui(); self.rebuild_list_keep()
+
+    def hold_stats(self):
+        """보유 종목 집계: 투자금(평단×수량), 평가액(현재가×수량, 세후 매도 가정), 실현손익"""
+        tm = self.calculate_tax_multiplier(); rows = []; inv = val = real = 0
+        for n, r in self.local_db.items():
+            if n.startswith("_") or not isinstance(r, dict): continue
+            real += sum(int(t.get("profit") or 0) for t in r.get("trade_log", []) if t.get("type") == "sell")
+            q = int(r.get("qty", 0) or 0)
+            if q <= 0: continue
+            avg = int(r.get("avg_price", 0) or 0); p = self.metric(n, "price") or 0
+            cost = avg * q; v = int(p * q * tm); inv += cost; val += v
+            rows.append((n, q, avg, p, v - cost, (v - cost) / cost * 100 if cost else 0))
+        return rows, inv, val, real
+
+    def update_hold_summary(self):
+        rows, inv, val, real = self.hold_stats()
+        if not rows: self.f_sum.pack_forget(); return
+        pct = (val - inv) / inv * 100 if inv else 0
+        self.f_sum.config(text=f"보유 {len(rows)}종 {self._big(inv)}→{self._big(val)} ({pct:+.1f}%) ▸", fg=C_UP if pct > 0 else C_DN if pct < 0 else BDO_TEXT)
+        if not self.f_sum.winfo_ismapped(): self.f_sum.pack(fill="x", pady=(5, 0))
+
+    def show_portfolio(self):
+        rows, inv, val, real = self.hold_stats()
+        win, inner = self.popup(860, 190 + 24 * max(3, min(len(rows), 14)), "◆ 내 보유 현황 ◆")
+        pnl = val - inv; pct = pnl / inv * 100 if inv else 0
+        top = tk.Frame(inner, bg="#17161d"); top.pack(fill="x", padx=18, pady=(6, 8))
+        def card(parent, title, text, col=BDO_TEXT):
+            f = tk.Frame(parent, bg="#1e1c24"); f.pack(side="left", expand=True, fill="x", padx=3)
+            tk.Label(f, text=title, font=("Malgun Gothic", 9), bg="#1e1c24", fg="#8d8a99").pack(anchor="w", padx=10, pady=(6, 0))
+            tk.Label(f, text=text, font=("Malgun Gothic", 12, "bold"), bg="#1e1c24", fg=col).pack(anchor="w", padx=10, pady=(0, 6))
+        c = lambda v: C_UP if v > 0 else C_DN if v < 0 else BDO_TEXT
+        card(top, "총 투자금", f"{inv:,}"); card(top, "평가액(세후)", f"{val:,}")
+        card(top, "평가손익", f"{pnl:+,} ({pct:+.1f}%)", c(pnl)); card(top, "실현손익(누적)", f"{real:+,}", c(real))
+        txt = tk.Text(inner, bg="#1c1916", fg=BDO_TEXT, relief="flat", font=("Malgun Gothic", 10), highlightthickness=0, wrap="none", height=12)
+        txt.pack(fill="both", expand=True, padx=18, pady=(0, 6))
+        txt.tag_configure("up", foreground=C_UP); txt.tag_configure("dn", foreground=C_DN); txt.tag_configure("h", foreground=BDO_GOLD_LIGHT)
+        txt.insert(tk.END, f"{'종목':<18}{'수량':>8}{'평단':>14}{'현재가':>14}{'평가손익':>14}{'수익률':>9}\n", "h")
+        if not rows: txt.insert(tk.END, "\n보유 중인 종목이 없습니다.")
+        for n, q, avg, p, pl, pc in sorted(rows, key=lambda r: -abs(r[4])):
+            txt.insert(tk.END, f"{n[:14]:<18}{q:>8,}{avg:>14,}{p:>14,}")
+            txt.insert(tk.END, f"{pl:>+14,}{pc:>+8.1f}%\n", "up" if pl > 0 else "dn" if pl < 0 else "")
+        txt.config(state="disabled")
 
     def toggle_dir(self):
         self.f_desc = not self.f_desc; self._sync_filter_ui(); self.rebuild_list_keep()
@@ -380,7 +427,7 @@ class BDOTerminalApp:
 
     def rebuild_list_keep(self):
         self.build_item_list(self.shown_items(), keep=self.current_item)
-        self.update_ticker()
+        self.update_ticker(); self.update_hold_summary()
 
     def init_market_data(self):
         self.reload_db()
@@ -410,8 +457,16 @@ class BDOTerminalApp:
         def job():
             if core.watch_pull() and not self.refreshing:
                 self.root.after(0, self.refresh_market)
+            if core.trades_sync(): self.root.after(0, self.after_trades_sync)
         threading.Thread(target=job, daemon=True).start()
         self.root.after(60000, self.sync_watch_loop)
+
+    def after_trades_sync(self):
+        """다른 기기의 거래가 합쳐졌을 때 화면 갱신"""
+        self.reload_db(); self.rebuild_list_keep(); self.update_info_panel()
+
+    def after_trades_sync_ui(self):
+        self.root.after(0, self.after_trades_sync)
 
     def watch_db(self):
         """백그라운드 수집기가 DB를 갱신하면 화면에 자동 반영"""
@@ -527,7 +582,7 @@ class BDOTerminalApp:
             _w.bind("<Enter>", lambda e: ([x.config(bg="#a78bfa") for x in (_ab, _t1, _t2)], _rcb._cv.itemconfigure("rr", fill="#a78bfa"))); _w.bind("<Leave>", lambda e: ([x.config(bg="#8b5cf6") for x in (_ab, _t1, _t2)], _rcb._cv.itemconfigure("rr", fill="#8b5cf6")))
 
         # ---- 관심종목 검색/정렬/조건 필터 + AI 추천
-        self.f_sort, self.f_desc, self.f_rng, self._f_job, self._reco_busy = "def", True, {}, None, False
+        self.f_sort, self.f_desc, self.f_rng, self._f_job, self._reco_busy, self.f_hold = "def", True, {}, None, False, False
         self.f_q = tk.StringVar(value="")
         _fb = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _fb.pack(fill="x", padx=12, pady=(0, 6))
         _eb = tk.Frame(_fb, bg="#17161d", highlightthickness=1, highlightbackground=BDO_BORDER, highlightcolor="#8b5cf6"); _eb.pack(fill="x")
@@ -542,7 +597,10 @@ class BDOTerminalApp:
         self.f_sort_btn = _fbtn("기본 ▾", self.sort_menu)
         self.f_dir_btn = _fbtn("↓", self.toggle_dir)
         self.f_rng_btn = _fbtn("조건", self.range_dialog)
+        self.f_hold_btn = _fbtn("보유", self.toggle_hold)
         _fbtn("✦ AI", self.show_ai_reco, "right")
+        self.f_sum = tk.Label(_fb, text="", font=("Malgun Gothic", 9, "bold"), bg=BDO_PANEL_BG, fg="#8d8a99", anchor="w", cursor="hand2")
+        self.f_sum.bind("<Button-1>", lambda e: self.show_portfolio())
 
         tk.Frame(self.list_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
 
@@ -782,12 +840,12 @@ class BDOTerminalApp:
             r = db.setdefault(name, core.new_rec()); core._fix_rec(r)
             tq = r["qty"] + new_q
             r["avg_price"] = int(((r["avg_price"] * r["qty"]) + (new_p * new_q)) / tq); r["qty"] = tq
-            r["trade_log"].append({"t": datetime.now().isoformat(timespec="minutes"), "type": "buy", "qty": new_q, "price": new_p})
+            r["trade_log"].append({"t": datetime.now().isoformat(timespec="seconds"), "type": "buy", "qty": new_q, "price": new_p, "id": core.new_trade_id(), "iid": core._name_to_id(name)})
             res["avg"], res["q"] = r["avg_price"], tq
-        self.local_db = core.mutate_db(f); self.db_seen = core.db_mtime()
+        self.local_db = core.mutate_db(f); self.db_seen = core.db_mtime(); core.trades_sync_async(self.after_trades_sync_ui)
         self.bs_quote_label.config(text=f"히히! [{name}] 매수 완료! (새 평단가: {res['avg']:,} / 총 {res['q']:,}개)")
         self.entry_price.delete(0, tk.END); self.entry_qty.delete(0, tk.END)
-        self.update_info_panel(); self.draw_chart()
+        self.update_info_panel(); self.draw_chart(); self.update_hold_summary()
 
     def calculate_tax_multiplier(self):
         base_rate = 0.65
@@ -869,11 +927,11 @@ class BDOTerminalApp:
         def _sell(db):
             r = db[name]; r["qty"] = max(0, r["qty"] - qty)
             if r["qty"] == 0: r["avg_price"] = 0
-            r["trade_log"].append({"t": datetime.now().isoformat(timespec="minutes"), "type": "sell", "qty": qty, "price": curr_price, "profit": int(profit)})
-        self.local_db = core.mutate_db(_sell); self.db_seen = core.db_mtime()
+            r["trade_log"].append({"t": datetime.now().isoformat(timespec="seconds"), "type": "sell", "qty": qty, "price": curr_price, "profit": int(profit), "id": core.new_trade_id(), "iid": core._name_to_id(name)})
+        self.local_db = core.mutate_db(_sell); self.db_seen = core.db_mtime(); core.trades_sync_async(self.after_trades_sync_ui)
         self.entry_qty.delete(0, tk.END)
         self.update_info_panel() 
-        self.draw_chart()
+        self.draw_chart(); self.update_hold_summary()
         
         if profit > 0: self.bs_quote_label.config(text="킥킥... 팔았어! 달달한 수익 정산서를 확인해봐!")
         else: self.bs_quote_label.config(text="앗... 적자 매도라니. 파트너, 이번 투자는 실패야...")
@@ -1337,6 +1395,7 @@ class BDOTerminalApp:
         if not logs: txt.insert(tk.END, "거래 내역이 없습니다.")
         for t in logs:
             if t.get("type") == "buy": txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  매수  {t['qty']:,}개 @ {t['price']:,}\n")
+            elif t.get("type") == "open": txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  이월 보유  {t['qty']:,}개 @ {t['price']:,}\n")
             else:
                 pf = t.get("profit", 0); txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  매도  {t['qty']:,}개 @ {t['price']:,}  손익 {'+' if pf > 0 else ''}{pf:,}\n")
         txt.config(state="disabled")

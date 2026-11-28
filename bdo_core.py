@@ -158,6 +158,118 @@ def watch_pull():
     except Exception as e:
         log(f"관심종목 동기화 실패: {e!r}"); return False
 
+# ---------------------------------------------------------------- 거래 기록 동기화 (초대코드 단위, 기기끼리 합침)
+import uuid, hashlib
+
+def new_trade_id(): return uuid.uuid4().hex[:12]
+
+def _legacy_id(name, e):
+    return "L" + hashlib.sha1(f"{name}|{e.get('t')}|{e.get('type')}|{e.get('qty')}|{e.get('price')}".encode("utf-8")).hexdigest()[:11]
+
+def _name_to_id(name):
+    i = get_watch_items().get(name)
+    if i: return int(i)
+    try:
+        import bdo_market as mk
+        c = mk.conn()
+        try: r = c.execute("SELECT id FROM items WHERE name=? ORDER BY active DESC, trades DESC LIMIT 1", (name,)).fetchone()
+        finally: c.close()
+        return int(r[0]) if r else None
+    except Exception: return None
+
+def _ev(e):
+    ty = {"buy": "b", "sell": "s", "open": "o"}.get(e.get("type"), "b")
+    return {"id": e["id"], "item": e.get("iid"), "ty": ty, "qty": int(e.get("qty", 0)), "price": int(e.get("price", 0)),
+            "t": e.get("t") or "", "profit": e.get("profit")}
+
+def replay(events):
+    """거래 기록을 시간순으로 다시 계산 -> (보유수량, 평단). 모든 기기가 같은 결과가 나온다."""
+    q = a = 0
+    for e in sorted(events, key=lambda e: (e.get("t") or "", e["id"])):
+        if e["ty"] in ("b", "o"):
+            tq = q + e["qty"]; a = int(((a * q) + (e["price"] * e["qty"])) / tq) if tq else 0; q = tq
+        else:
+            q = max(0, q - e["qty"])
+            if q == 0: a = 0
+    return q, a
+
+def _prepare_local(db):
+    """로컬 거래 기록에 id/아이템번호를 붙이고, 기록에 없는 기존 보유분은 '이월' 거래로 만든다. 바뀌면 True."""
+    changed = False
+    for name, r in db.items():
+        if name.startswith("_") or not isinstance(r, dict): continue
+        logs = r.setdefault("trade_log", [])
+        if not logs and not r.get("qty"): continue
+        iid = _name_to_id(name)
+        if not iid: continue
+        for e in logs:
+            if not e.get("id"): e["id"] = _legacy_id(name, e); changed = True
+            if not e.get("iid"): e["iid"] = iid; changed = True
+        evs = [_ev(e) for e in logs]
+        ql, al = replay(evs)
+        qty = int(r.get("qty", 0) or 0)
+        if qty > ql and not any(e.get("type") == "open" for e in logs):
+            dq = qty - ql
+            price = int((int(r.get("avg_price", 0)) * qty - al * ql) / dq) if dq else 0
+            if price <= 0: price = int(r.get("avg_price", 0)) or 1
+            t0 = min((e.get("t") or "" for e in logs), default="") or datetime.now().isoformat(timespec="seconds")
+            logs.append({"t": t0, "type": "open", "qty": dq, "price": price, "id": "O" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:11], "iid": iid})
+            changed = True
+    return changed
+
+def trades_sync():
+    """로컬 거래 기록 <-> 서버. 다른 기기의 거래가 반영돼 로컬이 바뀌면 True."""
+    try:
+        chg = {"v": False}
+        def prep(db):
+            if _prepare_local(db): chg["v"] = True
+        mutate_db(prep)
+        cfg = load_cfg(); sent = set(cfg.get("trades_up", []))
+        db = load_db(); mine = {}
+        for name, r in db.items():
+            if name.startswith("_") or not isinstance(r, dict): continue
+            for e in r.get("trade_log", []):
+                if e.get("id") and e.get("iid"): mine[e["id"]] = _ev(e)
+        todo = [e for i, e in mine.items() if i not in sent]
+        for k in range(0, len(todo), 400):
+            _srv_req("/trades", {"events": todo[k:k + 400]})
+            sent.update(e["id"] for e in todo[k:k + 400])
+        j = _srv_req("/data/trades?since=" + str(int(cfg.get("trades_ts", 0))))
+        new = [e for e in (j.get("events") or []) if e.get("id") and e["id"] not in mine]
+        sent.update(e["id"] for e in (j.get("events") or []) if e.get("id"))
+        if new:
+            import bdo_market as mk
+            names = mk.item_names()
+            iid2name = {}
+            for nm, r in load_db().items():
+                if not nm.startswith("_") and isinstance(r, dict):
+                    for e in r.get("trade_log", []):
+                        if e.get("iid"): iid2name[int(e["iid"])] = nm
+            for nm, i in get_watch_items().items(): iid2name.setdefault(int(i), nm)
+            def merge(db):
+                touched = set()
+                for e in new:
+                    i = int(e["item"]); nm = iid2name.get(i) or names.get(i) or f"ID {i}"
+                    r = db.setdefault(nm, new_rec()); _fix_rec(r); iid2name[i] = nm
+                    r["trade_log"].append({"t": e.get("t") or "", "type": {"b": "buy", "s": "sell", "o": "open"}.get(e["ty"], "buy"), "qty": int(e["qty"]), "price": int(e["price"]),
+                                           "profit": e.get("profit"), "id": e["id"], "iid": i})
+                    touched.add(nm)
+                for nm in touched:
+                    r = db[nm]; r["trade_log"].sort(key=lambda x: (x.get("t") or "", x.get("id") or ""))
+                    r["qty"], r["avg_price"] = replay([_ev(x) for x in r["trade_log"] if x.get("id") and x.get("iid")])
+            mutate_db(merge); chg["v"] = True
+        mutate_cfg(lambda c: (c.__setitem__("trades_up", sorted(sent)), c.__setitem__("trades_ts", max(0, int(j.get("ts", 0)) - 10000))))
+        return chg["v"]
+    except Exception as e:
+        log(f"거래 동기화 실패: {e!r}"); return False
+
+def trades_sync_async(cb=None):
+    def job():
+        ch = trades_sync()
+        if cb and ch: cb()
+    threading.Thread(target=job, daemon=True).start()
+
+
 def new_rec():
     return {"history_dates": [], "history_price": [], "history_stock": [], "history_sales": [],
             "avg_price": 0, "qty": 0, "last_total_trades": 0, "last_trades_date": "",
