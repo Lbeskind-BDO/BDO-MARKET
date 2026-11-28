@@ -203,6 +203,14 @@ class BDOTerminalApp:
         try: dpi.save_window(self._max_geo or self.root.geometry(), bool(self._max_geo))
         except Exception: pass
 
+    def check_monitor_change(self):
+        """다른 해상도의 모니터로 옮겨졌으면 그 모니터 기준 배율로 다시 시작"""
+        try:
+            if self._max_geo or not dpi.needs_restart(self.root.winfo_x() + 80, self.root.winfo_y() + 20): return
+            self.save_win_state()
+            if dpi.relaunch(): self.root.destroy()
+        except Exception: pass
+
     def close_app(self):
         self.save_win_state()
         self.root.destroy()
@@ -1429,11 +1437,13 @@ class BDOTerminalApp:
             if self._rc_job: self.root.after_cancel(self._rc_job)
             self._rc_job = self.root.after(60, lambda: self.apply_rounded_corners(self.root))
         self.root.bind("<Configure>", on_cfg, add="+")
-        self._ws_job = None
+        self._ws_job = None; self._mon_job = None
         def on_move(e):
             if e.widget is not self.root: return
             if self._ws_job: self.root.after_cancel(self._ws_job)
             self._ws_job = self.root.after(1500, self.save_win_state)
+            if self._mon_job: self.root.after_cancel(self._mon_job)
+            self._mon_job = self.root.after(2200, self.check_monitor_change)
         self.root.bind("<Configure>", on_move, add="+")
         if getattr(self, "_start_max", False): self.root.after(400, self.toggle_maximize)
         self.root.after(30000, self.watch_db)

@@ -10,6 +10,7 @@ F = 1.0
 MON = (0, 0, 2560, 1440)   # 사용할 모니터 영역(px)
 WORK = MON
 _WIN = {}
+_FIXED = False
 _ON = platform.system() == "Windows"
 
 def S(n):
@@ -63,6 +64,7 @@ def init():
     if r: MON, WORK = r
     try: f = float(os.environ.get("BDO_UI_SCALE") or cfg.get("ui_scale") or 0)
     except Exception: f = 0
+    global _FIXED; _FIXED = bool(f)
     if not f: f = (MON[3] - MON[1]) / 1440.0
     F = max(0.7, min(2.0, round(f * 20) / 20))
     _patch_tk()
@@ -143,3 +145,23 @@ def _patch_tk():
         try: self.tk.call("tk", "scaling", 96 / 72 * F)
         except Exception: pass
     tk.Tk.__init__ = ti
+
+
+def scale_for(x, y):
+    """창 위치 (x,y)가 있는 모니터 기준 배율."""
+    r = monitor_rects(x, y)
+    if not r: return F
+    return max(0.7, min(2.0, round((r[0][3] - r[0][1]) / 1440.0 * 20) / 20))
+
+def needs_restart(x, y):
+    """창이 다른 해상도의 모니터로 옮겨졌는지(자동 배율일 때만)."""
+    return (not _FIXED) and abs(scale_for(x, y) - F) > 0.04
+
+def relaunch():
+    import subprocess
+    try:
+        if getattr(sys, "frozen", False): subprocess.Popen([sys.executable], close_fds=True)
+        else: subprocess.Popen([sys.executable, os.path.abspath(sys.argv[0])], close_fds=True, cwd=os.getcwd())
+        return True
+    except Exception:
+        return False
