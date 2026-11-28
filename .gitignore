@@ -1,0 +1,9 @@
+__pycache__/
+build_stage/
+dist/
+*.db
+*.log
+bdo_config.json
+bdo_stock_db*.json
+backup_*/
+old_key.txt

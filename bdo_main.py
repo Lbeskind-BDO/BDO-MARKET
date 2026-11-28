@@ -1,0 +1,1101 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import matplotlib.pyplot as plt
+import matplotlib.ticker as ticker
+import matplotlib.font_manager as fm
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import threading
+import bdo_version as ver
+import time
+import numpy as np
+from PIL import Image, ImageTk
+from bs4 import BeautifulSoup
+import platform
+import os
+import webbrowser
+import ctypes
+import re
+from datetime import date, datetime
+import random
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bdo_core as core
+
+# ==========================================
+# ★ 통신 모듈 & SSL 무시 
+# ==========================================
+import urllib.request
+import urllib.error
+import urllib.parse
+import ssl
+import json
+
+urllib3_disable = True
+try:
+    import urllib3
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+except: pass
+
+if platform.system() == 'Windows':
+    try:
+        myappid = 'libeskind.bdo.hts.terminal.final.master.perfect'
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
+    except: pass
+
+# ==========================================
+# 폰트 및 HTS 테마 세팅
+# ==========================================
+font_name = 'Malgun Gothic'
+if platform.system() == 'Darwin': font_name = 'AppleGothic'
+else: 
+    font_path = "C:/Windows/Fonts/malgun.ttf"
+    if os.path.exists(font_path): fm.fontManager.addfont(font_path); font_name = fm.FontProperties(fname=font_path).get_name()
+
+plt.rcParams['font.family'] = font_name
+plt.rcParams['axes.unicode_minus'] = False
+
+BDO_BG = "#11100f"; BDO_PANEL_BG = "#1c1916"; BDO_BORDER = "#3a3126"
+BDO_GOLD_LIGHT = "#e8d0a9"; BDO_GOLD_DARK = "#b38b4d"; BDO_TEXT = "#cccccc"; BDO_PURPLE = "#8c52ff"
+C_PRICE = "#e8d0a9"    
+C_STOCK = "#8c52ff"    
+C_SALES = "#32a852"    
+C_UP = "#ff3b3b"; C_DN = "#3b8cff"
+AI_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+
+class NewsAccordionItem(tk.Frame):
+    def __init__(self, parent, title, content):
+        super().__init__(parent, bg="#151311", highlightbackground=BDO_BORDER, highlightthickness=1)
+        self.show = False
+        self.title_btn = tk.Button(self, text=" 🔮 " + title, anchor="w", font=("Malgun Gothic", 13, "bold"), bg="#221e1a", fg=BDO_PURPLE, activebackground="#2a2520", activeforeground="white", relief="flat", borderwidth=0, cursor="hand2", command=self.toggle, padx=10, pady=10)
+        self.title_btn.pack(fill="x")
+        self.content_lbl = tk.Label(self, text=content, font=("Malgun Gothic", 12), bg="#151311", fg=BDO_TEXT, justify="left", wraplength=1000, padx=20, pady=15, anchor="w")
+
+    def toggle(self):
+        if self.show: self.content_lbl.pack_forget(); self.title_btn.config(bg="#221e1a")
+        else: self.content_lbl.pack(fill="x"); self.title_btn.config(bg="#3a3126") 
+        self.show = not self.show
+
+class BDOTerminalApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("BDO 흑정령의 암시장")
+        self.root.geometry("1450x960")
+        
+        self.root.configure(bg="#000000")
+        self.root.overrideredirect(True)
+        self.root.bind("<Map>", self.on_window_map)
+        
+        self.main_container = tk.Frame(self.root, bg=BDO_BG)
+        self.main_container.pack(fill="both", expand=True, padx=0, pady=0)
+
+        self.drag_x = 0
+        self.drag_y = 0
+
+        try:
+            icon_img = ImageTk.PhotoImage(Image.open(core.asset("흑정령.webp")))
+            self.root.iconphoto(False, icon_img)
+            self.app_icon = icon_img 
+        except: pass 
+
+        self.images = {}
+        self.current_item = "기억의 파편"
+        self.local_db = core.load_db()
+        self.db_seen = core.db_mtime()
+        self.refreshing = False
+        self._max_geo = None
+
+        self.price_var = tk.StringVar(); self.price_var.trace_add("write", self.format_price)
+        self.qty_var = tk.StringVar(); self.qty_var.trace_add("write", self.format_qty)
+        
+        self.vp_var = tk.BooleanVar(value=True) 
+        self.fame_var = tk.StringVar(value="7000 이상") 
+        
+        self.setup_ui()
+        self.apply_rounded_corners(self.root) 
+        self.root.after(100, self.init_market_data)
+
+    def apply_rounded_corners(self, target_widget):
+        if platform.system() == "Windows":
+            try:
+                target_widget.update_idletasks()
+                width = target_widget.winfo_width()
+                height = target_widget.winfo_height()
+                hwnd = ctypes.windll.user32.GetParent(target_widget.winfo_id())
+                if hwnd == 0: hwnd = target_widget.winfo_id()
+                region = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, width, height, 16, 16)
+                ctypes.windll.user32.SetWindowRgn(hwnd, region, True)
+            except Exception: pass
+
+    def make_draggable(self, window):
+        def start_drag(event):
+            window._drag_x = event.x_root - window.winfo_x()
+            window._drag_y = event.y_root - window.winfo_y()
+
+        def do_drag(event):
+            x = event.x_root - window._drag_x
+            y = event.y_root - window._drag_y
+            window.geometry(f"+{x}+{y}")
+            
+        def bind_recursive(w):
+            if isinstance(w, (tk.Frame, tk.Label, tk.Canvas, tk.Toplevel)):
+                w.bind("<ButtonPress-1>", start_drag, add="+")
+                w.bind("<B1-Motion>", do_drag, add="+")
+            for child in w.winfo_children():
+                bind_recursive(child)
+                
+        bind_recursive(window)
+
+    def start_move(self, event):
+        self.drag_x = event.x_root - self.root.winfo_x()
+        self.drag_y = event.y_root - self.root.winfo_y()
+
+    def do_move(self, event):
+        x = event.x_root - self.drag_x
+        y = event.y_root - self.drag_y
+        self.root.geometry(f"+{x}+{y}")
+
+    def close_app(self):
+        self.root.destroy()
+
+    def minimize_app(self):
+        self.root.overrideredirect(False)
+        self.root.iconify()
+
+    def on_window_map(self, event):
+        if event.widget == self.root and self.root.state() == 'normal':
+            self.root.overrideredirect(True)
+
+    # ==========================================
+    # ==========================================
+    # 데이터 (공용 코어 사용 - 백그라운드 수집기와 같은 DB를 안전하게 공유)
+    # ==========================================
+    def reload_db(self):
+        self.local_db = core.load_db()
+        self.db_seen = core.db_mtime()
+
+    def rec(self, name=None):
+        return self.local_db.get(name or self.current_item, {})
+
+    def display_items(self):
+        cfg = core.load_cfg(); items = core.get_watch_items()
+        shown = [n for n in core.FIXED_ITEMS if n in items]
+        shown += [n for n in cfg.get("custom_items", {}) if n in items and n not in shown]
+        shown += [n for n in items if n not in shown and self.rec(n).get("qty", 0) > 0]
+        cand = []
+        for n in items:
+            if n in shown: continue
+            hp = [p for p in self.rec(n).get("history_price", [])[-30:] if p]
+            if len(hp) > 3:
+                m = sum(hp) / len(hp); sd = (sum((x - m) ** 2 for x in hp) / len(hp)) ** 0.5
+                cand.append((n, sd / m if m else 0))
+        cand.sort(key=lambda x: -x[1])
+        return shown + [n for n, _ in cand[:4]]
+
+    def rebuild_list_keep(self):
+        self.build_item_list(self.display_items(), keep=self.current_item)
+        self.update_ticker()
+
+    def init_market_data(self):
+        self.reload_db()
+        self.rebuild_list_keep()          # 저장된 데이터로 즉시 화면 표시
+        self.update_status()
+        self.refresh_market()             # 이후 백그라운드에서 최신화
+
+    def refresh_market(self):
+        if self.refreshing: return
+        self.refreshing = True
+        self.status_lbl.config(text="📡 시세 갱신 중...", fg="#ffff44")
+        def job():
+            try: ok, fail = core.run_update()
+            except Exception as e:
+                core.log(f"앱 갱신 예외: {e!r}"); ok, fail = 0, [str(e)[:60]]
+            self.root.after(0, lambda: self.after_refresh(ok, fail))
+        threading.Thread(target=job, daemon=True).start()
+
+    def after_refresh(self, ok, fail):
+        self.refreshing = False
+        self.reload_db(); self.rebuild_list_keep(); self.update_status()
+        self.root.after(600000, self.refresh_market)      # 앱이 켜져 있는 동안 10분마다 자체 갱신
+
+    def watch_db(self):
+        """백그라운드 수집기가 DB를 갱신하면 화면에 자동 반영"""
+        try:
+            if not self.refreshing and core.db_mtime() != self.db_seen:
+                self.reload_db(); self.rebuild_list_keep(); self.update_status()
+        except Exception: pass
+        self.root.after(30000, self.watch_db)
+
+    def update_status(self):
+        m = self.local_db.get("_meta", {})
+        try:
+            dt = datetime.fromisoformat(m.get("last_fetch", "")); age = (datetime.now() - dt).total_seconds() / 3600
+            ts = dt.strftime("%m-%d %H:%M")
+        except Exception: age, ts = 999, "없음"
+        if age > 26: txt, col = f"🔴 자동수집 중단 의심 (마지막 {ts})", "#ff4444"
+        elif m.get("last_fail"): txt, col = f"🟡 일부 실패 {len(m['last_fail'])}종 · 마지막 {ts}", "#ffcc44"
+        else: txt, col = f"🟢 자동수집 정상 · 마지막 {ts}", "#44ff44"
+        self.status_lbl.config(text=txt, fg=col)
+
+    def update_ticker(self):
+        parts = []
+        for n in self.display_items():
+            hp = [p for p in self.rec(n).get("history_price", []) if p]
+            if len(hp) >= 2 and hp[-2]:
+                c = (hp[-1] - hp[-2]) / hp[-2] * 100
+                parts.append(f"{n} {hp[-1]:,} ({'▲' if c > 0 else '▼' if c < 0 else '-'}{abs(c):.1f}%)")
+        self.ticker_canvas.itemconfig(self.ticker_text, text="📈 " + "   |   ".join(parts) if parts else "📡 시세 데이터 수집 중...")
+
+    # UI 빌드 (디자인 100% 동일)
+    # ==========================================
+    def setup_ui(self):
+        self.validate_comma_cmd = (self.root.register(self.validate_comma_input), '%P', '%W')
+
+        style = ttk.Style()
+        style.theme_use('clam')
+        style.configure("Dark.TCombobox", 
+                        fieldbackground="#11100f", background="#3a3126", foreground="white", 
+                        arrowcolor=BDO_GOLD_LIGHT, bordercolor=BDO_BORDER, lightcolor=BDO_BORDER, darkcolor=BDO_BORDER)
+        style.map("Dark.TCombobox",
+                  fieldbackground=[('readonly', '#11100f')], background=[('readonly', '#3a3126')],
+                  foreground=[('readonly', 'white')], selectbackground=[('readonly', '#11100f')],
+                  selectforeground=[('readonly', 'white')])
+        
+        self.root.option_add('*TCombobox*Listbox.background', '#1c1916')
+        self.root.option_add('*TCombobox*Listbox.foreground', BDO_GOLD_LIGHT)
+        self.root.option_add('*TCombobox*Listbox.selectBackground', '#3a3126')
+        self.root.option_add('*TCombobox*Listbox.selectForeground', 'white')
+
+        self.title_bar = tk.Frame(self.main_container, bg="#080808", relief="flat", bd=0)
+        self.title_bar.pack(side="top", fill="x")
+
+        self.title_label = tk.Label(self.title_bar, text=" ◆ BDO 흑정령의 암시장", font=("Malgun Gothic", 12, "bold"), bg="#080808", fg=BDO_GOLD_LIGHT)
+        self.title_label.pack(side="left", pady=8, padx=10)
+        
+        self.api_frame = tk.Frame(self.title_bar, bg="#080808")
+        self.api_frame.pack(side="left", fill="x", expand=True, padx=20)
+        
+        tk.Label(self.api_frame, text="🔑 개인 Groq 키(선택):", font=("Malgun Gothic", 10, "bold"), bg="#080808", fg="#aaaaaa").pack(side="left")
+        self.api_entry = tk.Entry(self.api_frame, width=34, bg="#11100f", fg="white", show="*", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
+        self.api_entry.pack(side="left", padx=5)
+        self.api_entry.insert(0, core.load_cfg().get("groq_key") or os.environ.get("GROQ_API_KEY", ""))
+        self.api_entry.bind("<FocusOut>", lambda e: core.mutate_cfg(lambda c: c.__setitem__("groq_key", self.api_entry.get().strip())))
+        key_link = tk.Label(self.api_frame, text="키 발급", font=("Malgun Gothic", 9, "underline"), bg="#080808", fg="#6b9fff", cursor="hand2")
+        key_link.pack(side="left"); key_link.bind("<Button-1>", lambda e: webbrowser.open("https://console.groq.com/keys"))
+        
+        self.status_lbl = tk.Label(self.api_frame, text="📡 시스템 로드 중...", font=("Malgun Gothic", 10, "bold"), bg="#080808", fg="#aaaaaa")
+        self.status_lbl.pack(side="right", padx=10)
+
+        self.close_btn = tk.Button(self.title_bar, text=" ✕ ", bg="#080808", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 12, "bold"), bd=0, activebackground="#ff3b3b", activeforeground="white", cursor="hand2", command=self.close_app)
+        self.close_btn.pack(side="right", padx=5, pady=2)
+        self.max_btn = tk.Button(self.title_bar, text=" □ ", bg="#080808", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 12, "bold"), bd=0, activebackground=BDO_BORDER, activeforeground="white", cursor="hand2", command=self.toggle_maximize)
+        self.max_btn.pack(side="right", padx=2, pady=2)
+        self.min_btn = tk.Button(self.title_bar, text=" ─ ", bg="#080808", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 12, "bold"), bd=0, activebackground=BDO_BORDER, activeforeground="white", cursor="hand2", command=self.minimize_app)
+        self.min_btn.pack(side="right", padx=2, pady=2)
+
+        for w in [self.title_bar, self.title_label, self.api_frame]:
+            w.bind("<ButtonPress-1>", self.start_move)
+            w.bind("<B1-Motion>", self.do_move)
+
+        self.ticker_canvas = tk.Canvas(self.main_container, height=35, bg="#000000", highlightthickness=0)
+        self.ticker_canvas.pack(side="bottom", fill="x", pady=0)
+        self.ticker_text = self.ticker_canvas.create_text(1450, 18, text="📡 시세 불러오는 중...", fill="#ffcc00", font=("Malgun Gothic", 12, "bold"), anchor="w", tags="ticker")
+        self.ticker_x = 1450
+        self.scroll_ticker()
+
+        self.top_panel = tk.Frame(self.main_container, bg=BDO_PANEL_BG, highlightbackground=BDO_BORDER, highlightthickness=2)
+        self.top_panel.pack(side="top", fill="both", padx=10, pady=(10, 5))
+        
+        self.header_frame = tk.Frame(self.top_panel, bg="#11100f")
+        self.header_frame.pack(fill="x")
+        tk.Label(self.header_frame, text="◆ 흑정령의 속마음", font=("Malgun Gothic", 14, "bold"), bg="#11100f", fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=15, pady=5)
+        tk.Frame(self.top_panel, bg=BDO_BORDER, height=1).pack(fill="x")
+
+        self.bs_dialog_frame = tk.Frame(self.top_panel, bg=BDO_PANEL_BG)
+        self.bs_dialog_frame.pack(fill="x", padx=10, pady=10)
+        try:
+            img = Image.open(core.asset("흑정령.webp")).resize((55, 55), Image.Resampling.LANCZOS)
+            self.images['bs_main'] = ImageTk.PhotoImage(img)
+            tk.Label(self.bs_dialog_frame, image=self.images['bs_main'], bg=BDO_PANEL_BG).pack(side="left", padx=(0, 15))
+        except:
+            tk.Label(self.bs_dialog_frame, text="🔮", font=("Malgun Gothic", 28), bg=BDO_PANEL_BG, fg=BDO_PURPLE).pack(side="left")
+
+        self.bs_quote_label = tk.Label(self.bs_dialog_frame, text="히히! 파트너, 나만의 암시장에 온 걸 환영해!", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_PURPLE, justify="left", wraplength=700)
+        self.bs_quote_label.pack(side="left")
+
+        self.analyze_btn = tk.Button(self.bs_dialog_frame, text=" ✦ 최신 연구소 소식 분석 ", font=("Malgun Gothic", 12, "bold"), bg="#000000", fg=BDO_GOLD_LIGHT, activebackground=BDO_BORDER, activeforeground="white", relief="flat", cursor="hand2", command=self.start_manual_analysis)
+        self.analyze_btn.pack(side="right", padx=(2, 10))
+        tk.Button(self.bs_dialog_frame, text=" ↻ ", font=("Malgun Gothic", 12, "bold"), bg="#000000", fg=BDO_GOLD_LIGHT, activebackground=BDO_BORDER, activeforeground="white", relief="flat", cursor="hand2", command=lambda: self.start_manual_analysis(True)).pack(side="right")
+
+        self.result_container = tk.Frame(self.top_panel, bg=BDO_PANEL_BG)
+        self.result_container.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+
+        self.bottom_frame = tk.Frame(self.main_container, bg=BDO_BG)
+        self.bottom_frame.pack(side="top", fill="both", expand=True, padx=10, pady=(0, 5))
+
+        self.list_panel = tk.Frame(self.bottom_frame, bg=BDO_PANEL_BG, width=330, highlightbackground=BDO_BORDER, highlightthickness=2)
+        self.list_panel.pack(side="left", fill="y", padx=(0, 10))
+        self.list_panel.pack_propagate(False) 
+        tk.Label(self.list_panel, text="◆ 감시 종목 리스트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=15, pady=8)
+        tk.Frame(self.list_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
+
+        self.list_container = tk.Frame(self.list_panel, bg=BDO_PANEL_BG)
+        self.list_container.pack(fill="both", expand=True)
+        self.item_widgets = [] 
+
+        self.chart_area = tk.Frame(self.bottom_frame, bg=BDO_BG)
+        self.chart_area.pack(side="right", fill="both", expand=True)
+
+        self.info_panel = tk.Frame(self.chart_area, bg=BDO_PANEL_BG, highlightbackground=BDO_BORDER, highlightthickness=2)
+        self.info_panel.pack(side="top", fill="x", pady=(0, 10))
+        
+        def create_info_tab(parent, title):
+            frame = tk.Frame(parent, bg=BDO_PANEL_BG, padx=15, pady=10)
+            frame.pack(side="left", fill="both", expand=True)
+            tk.Label(frame, text=title, font=("Malgun Gothic", 11), bg=BDO_PANEL_BG, fg="#888888").pack(anchor="w")
+            value_lbl = tk.Label(frame, text="-", font=("Malgun Gothic", 15, "bold"), bg=BDO_PANEL_BG, fg="white")
+            value_lbl.pack(anchor="w", pady=(3, 0))
+            tk.Frame(parent, bg=BDO_BORDER, width=1).pack(side="left", fill="y")
+            return value_lbl
+
+        self.lbl_info_curr = create_info_tab(self.info_panel, "현재 가격")
+        self.lbl_info_stock = create_info_tab(self.info_panel, "거래소 재고")
+        self.lbl_info_last = create_info_tab(self.info_panel, "최근 거래가")
+        self.lbl_info_week = create_info_tab(self.info_panel, "주간 변동(%)")
+        self.lbl_info_month = create_info_tab(self.info_panel, "월간 변동(%)")
+
+        self.chart_panel = tk.Frame(self.chart_area, bg=BDO_PANEL_BG, highlightbackground=BDO_BORDER, highlightthickness=2)
+        self.chart_panel.pack(side="bottom", fill="both", expand=True)
+        
+        self.chart_header = tk.Frame(self.chart_panel, bg=BDO_PANEL_BG)
+        self.chart_header.pack(fill="x", padx=10, pady=8)
+        
+        tk.Label(self.chart_header, text="◆ 120일 암시장 차트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
+        self.lbl_my_portfolio = tk.Label(self.chart_header, text="[보유 평단: 0 은화 | 수량: 0 개]", font=("Malgun Gothic", 11, "bold"), bg=BDO_PANEL_BG, fg=C_SALES)
+        self.lbl_my_portfolio.pack(side="left", padx=15)
+
+        self.pf_frame = tk.Frame(self.chart_header, bg=BDO_PANEL_BG)
+        self.pf_frame.pack(side="right")
+        
+        tk.Checkbutton(self.pf_frame, text="밸류", variable=self.vp_var, bg=BDO_PANEL_BG, fg=BDO_TEXT, selectcolor="#11100f", activebackground=BDO_PANEL_BG, activeforeground="white", font=("Malgun Gothic", 10)).pack(side="left", padx=(0, 5))
+        tk.Label(self.pf_frame, text="명성:", font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg=BDO_TEXT).pack(side="left")
+        
+        self.fame_combo = ttk.Combobox(self.pf_frame, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=10, style="Dark.TCombobox", font=("Malgun Gothic", 10))
+        self.fame_combo.pack(side="left", padx=(0, 15))
+
+        tk.Label(self.pf_frame, text="매수가:", font=("Malgun Gothic", 11), bg=BDO_PANEL_BG, fg=BDO_TEXT).pack(side="left")
+        self.entry_price = tk.Entry(self.pf_frame, textvariable=self.price_var, width=10, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 11, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
+        self.entry_price.pack(side="left", padx=3)
+        tk.Label(self.pf_frame, text="수량:", font=("Malgun Gothic", 11), bg=BDO_PANEL_BG, fg=BDO_TEXT).pack(side="left", padx=(5,0))
+        self.entry_qty = tk.Entry(self.pf_frame, textvariable=self.qty_var, width=5, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 11, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
+        self.entry_qty.pack(side="left", padx=3)
+        
+        tk.Button(self.pf_frame, text="매수", font=("Malgun Gothic", 10, "bold"), bg="#3a3126", fg="white", relief="flat", cursor="hand2", command=self.apply_purchase).pack(side="left", padx=(5, 2))
+        tk.Button(self.pf_frame, text="매도", font=("Malgun Gothic", 10, "bold"), bg="#5c2e2e", fg="white", relief="flat", cursor="hand2", command=self.show_sell_confirm_dialog).pack(side="left", padx=(2, 0))
+
+        self.tool_row = tk.Frame(self.chart_panel, bg=BDO_PANEL_BG)
+        self.tool_row.pack(fill="x", padx=10, pady=(0, 6))
+        self.lbl_alert = tk.Label(self.tool_row, text="🔔 알림 없음", font=("Malgun Gothic", 10, "bold"), bg=BDO_PANEL_BG, fg="#666666")
+        self.lbl_alert.pack(side="left")
+        tk.Label(self.tool_row, text="  가격이", font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg=BDO_TEXT).pack(side="left")
+        self.alert_price_var = tk.StringVar(); self.alert_op_var = tk.StringVar(value="이상")
+        tk.Entry(self.tool_row, textvariable=self.alert_price_var, width=12, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 10, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1).pack(side="left", padx=4)
+        ttk.Combobox(self.tool_row, textvariable=self.alert_op_var, values=["이상", "이하"], state="readonly", width=4, style="Dark.TCombobox", font=("Malgun Gothic", 10)).pack(side="left")
+        tk.Button(self.tool_row, text="알림 설정", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg="white", relief="flat", cursor="hand2", command=self.set_alert).pack(side="left", padx=(6, 2))
+        tk.Button(self.tool_row, text="해제", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_TEXT, relief="flat", cursor="hand2", command=self.clear_alert).pack(side="left", padx=2)
+        tk.Button(self.tool_row, text="📜 거래내역", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_trade_log).pack(side="right", padx=2)
+        tk.Button(self.tool_row, text="시장 순위", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_market_window).pack(side="right", padx=4)
+        tk.Button(self.tool_row, text="＋ 종목 추가", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_add_dialog).pack(side="right", padx=4)
+        tk.Frame(self.chart_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
+
+        self.fig, (self.ax_price, self.ax_stock, self.ax_sales) = plt.subplots(
+            nrows=3, ncols=1, figsize=(8, 7), facecolor=BDO_PANEL_BG, sharex=True,
+            gridspec_kw={'height_ratios': [3, 1, 1]}
+        )
+        
+        for ax in [self.ax_price, self.ax_stock, self.ax_sales]:
+            ax.set_facecolor('#11100f')
+            ax.tick_params(colors=BDO_TEXT, labelsize=9)
+            for spine in ax.spines.values(): spine.set_visible(False)
+            ax.grid(True, color='#2a2a2a', linestyle=':', linewidth=0.5)
+        
+        plt.setp(self.ax_price.get_xticklabels(), visible=False)
+        plt.setp(self.ax_stock.get_xticklabels(), visible=False)
+        self.fig.subplots_adjust(hspace=0.15, left=0.08, right=0.98, top=0.95, bottom=0.08) 
+        
+        self.canvas = FigureCanvasTkAgg(self.fig, master=self.chart_panel)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=5, pady=5)
+
+        self.vlines = [ax.axvline(x=0, color='#aaaaaa', linestyle='-', linewidth=0.8, alpha=0) for ax in [self.ax_price, self.ax_stock, self.ax_sales]]
+        self.hline_p = self.ax_price.axhline(y=0, color='#aaaaaa', linestyle='-', linewidth=0.8, alpha=0)
+        self.annot = self.ax_price.annotate("", xy=(0,0), xytext=(0,0), textcoords="offset points", bbox=dict(boxstyle="round4,pad=0.6", fc="#151311", ec=BDO_GOLD_DARK, lw=1, alpha=0.95), color="white", fontname="Malgun Gothic", fontsize=11, zorder=100)
+        self.annot.set_visible(False)
+        
+        self.fig.canvas.mpl_connect("motion_notify_event", self.on_graph_hover)
+        self.init_window_extras()
+
+    def scroll_ticker(self):
+        self.ticker_x -= 1.5 
+        bb = self.ticker_canvas.bbox(self.ticker_text)
+        if bb and bb[2] < 0: self.ticker_x = max(self.ticker_canvas.winfo_width(), 800)
+        self.ticker_canvas.coords(self.ticker_text, self.ticker_x, 18)
+        self.root.after(20, self.scroll_ticker)
+
+    def format_price(self, *args):
+        val = self.price_var.get().replace(',', ''); self.price_var.set(f"{int(val):,}" if val.isdigit() else (self.price_var.get()[:-1] if val else ""))
+    def format_qty(self, *args):
+        val = self.qty_var.get().replace(',', ''); self.qty_var.set(f"{int(val):,}" if val.isdigit() else (self.qty_var.get()[:-1] if val else ""))
+    def validate_comma_input(self, p, w): return True 
+
+    def num_formatter(self, x, pos):
+        if x >= 100000000: return f"{x/100000000:.1f}억"
+        elif x >= 10000: return f"{int(x/10000)}만"
+        elif x >= 1000: return f"{int(x/1000)}K"
+        else: return f"{int(x)}"
+
+    def update_info_panel(self):
+        db_rec = self.rec()
+        h_p = db_rec.get("history_price", [])
+        lv = db_rec.get("live", {})
+        curr_p = lv.get("price") or (h_p[-1] if h_p else 0)
+        hs = [s for s in db_rec.get("history_stock", []) if s is not None]
+        curr_s = lv["stock"] if "stock" in lv else (hs[-1] if hs else 0)
+        curr_l = lv.get("last_sold", 0)
+
+        def set_val(lbl, val, unit=" 은화", color="white"): lbl.config(text=f"{val}{unit}", fg=color)
+
+        if curr_p > 0: set_val(self.lbl_info_curr, f"{curr_p:,}", color=BDO_GOLD_LIGHT)
+        else: set_val(self.lbl_info_curr, "데이터 없음", unit="", color="#555555")
+        set_val(self.lbl_info_stock, f"{curr_s:,}", unit=" 개")
+        set_val(self.lbl_info_last, f"{curr_l:,}" if curr_l > 0 else "-")
+
+        def calc_change(days):
+            if len(h_p) < days + 1 or not h_p[-(days + 1)] or not curr_p: return "N/A", BDO_TEXT
+            past_price = h_p[-(days + 1)]
+            change = ((curr_p - past_price) / past_price) * 100
+            color = C_UP if change > 0 else (C_DN if change < 0 else BDO_TEXT)
+            return f"{'+' if change > 0 else ''}{change:.2f}%", color
+
+        v, c = calc_change(7); set_val(self.lbl_info_week, v, unit="", color=c)
+        v, c = calc_change(30); set_val(self.lbl_info_month, v, unit="", color=c)
+
+        avg = db_rec.get("avg_price", 0); qty = db_rec.get("qty", 0)
+        if qty > 0:
+            pnl = (curr_p - avg) * qty if curr_p else 0
+            self.lbl_my_portfolio.config(text=f"[보유 평단: {avg:,} 은화 | 수량: {qty:,} 개 | 평가손익: {'+' if pnl > 0 else ''}{int(pnl):,}]",
+                                         fg="#ffff44" if pnl >= 0 else "#8c52ff")
+        else:
+            self.lbl_my_portfolio.config(text="[보유 평단: 0 은화 | 수량: 0 개]", fg="#555555")
+        self.refresh_alert_label()
+
+    def build_item_list(self, items, keep=None):
+        for widget in self.list_container.winfo_children(): widget.destroy()
+        self.item_widgets.clear()
+        for item_name in items:
+            row_frame = tk.Frame(self.list_container, bg="#1a1a1a", cursor="hand2")
+            row_frame.pack(fill="x", padx=10, pady=2)
+            try:
+                p = core.asset(f"{item_name}.webp")
+                img = Image.open(p).resize((28, 28), Image.Resampling.LANCZOS)
+                self.images[item_name] = ImageTk.PhotoImage(img)
+                icon_lbl = tk.Label(row_frame, image=self.images[item_name], bg="#1a1a1a")
+            except Exception:
+                icon_lbl = tk.Label(row_frame, text="▪", font=("Malgun Gothic", 14), bg="#1a1a1a", fg=BDO_GOLD_DARK)
+            icon_lbl.pack(side="left", padx=(10, 5), pady=5)
+            rec = self.rec(item_name)
+            text_lbl = tk.Label(row_frame, text=("● " if rec.get("qty", 0) > 0 else "") + item_name, font=("Malgun Gothic", 12, "bold"), bg="#1a1a1a", fg=BDO_TEXT)
+            text_lbl.pack(side="left")
+            hp = [x for x in rec.get("history_price", []) if x]
+            chg_txt, chg_col = "", BDO_TEXT
+            if len(hp) >= 2 and hp[-2]:
+                c = (hp[-1] - hp[-2]) / hp[-2] * 100
+                chg_txt, chg_col = f"{c:+.1f}%", (C_UP if c > 0 else C_DN if c < 0 else BDO_TEXT)
+            chg_lbl = tk.Label(row_frame, text=chg_txt, font=("Malgun Gothic", 10, "bold"), bg="#1a1a1a", fg=chg_col)
+            chg_lbl.pack(side="right", padx=8)
+            for w in (row_frame, icon_lbl, text_lbl, chg_lbl):
+                w.bind("<Button-1>", lambda e, n=item_name: self.select_item(n))
+                w.bind("<Button-3>", lambda e, n=item_name: self.item_context_menu(e, n))
+            self.item_widgets.append((item_name, row_frame, icon_lbl, text_lbl, chg_lbl))
+        if items: self.select_item(keep if keep in items else items[0])
+
+    def apply_purchase(self):
+        try:
+            new_p = int(self.price_var.get().replace(",", "") or 0); new_q = int(self.qty_var.get().replace(",", "") or 0)
+        except ValueError: return
+        if new_p <= 0 or new_q <= 0: return
+        name = self.current_item; res = {}
+        def f(db):
+            r = db.setdefault(name, core.new_rec()); core._fix_rec(r)
+            tq = r["qty"] + new_q
+            r["avg_price"] = int(((r["avg_price"] * r["qty"]) + (new_p * new_q)) / tq); r["qty"] = tq
+            r["trade_log"].append({"t": datetime.now().isoformat(timespec="minutes"), "type": "buy", "qty": new_q, "price": new_p})
+            res["avg"], res["q"] = r["avg_price"], tq
+        self.local_db = core.mutate_db(f); self.db_seen = core.db_mtime()
+        self.bs_quote_label.config(text=f"히히! [{name}] 매수 완료! (새 평단가: {res['avg']:,} / 총 {res['q']:,}개)")
+        self.entry_price.delete(0, tk.END); self.entry_qty.delete(0, tk.END)
+        self.update_info_panel(); self.draw_chart()
+
+    def calculate_tax_multiplier(self):
+        base_rate = 0.65
+        bonus = 0.0
+        if self.vp_var.get(): bonus += 0.30
+        fame = self.fame_var.get()
+        if fame == "1000~3999": bonus += 0.005
+        elif fame == "4000~6999": bonus += 0.010
+        elif fame == "7000 이상": bonus += 0.015
+        return base_rate * (1 + bonus)
+
+    def show_sell_confirm_dialog(self):
+        db_rec = self.rec()
+        held = db_rec.get("qty", 0)
+        qty = held
+        if self.qty_var.get().strip():
+            try: qty = min(held, int(self.qty_var.get().replace(",", "")))
+            except ValueError: qty = held
+        if qty <= 0:
+            self.bs_quote_label.config(text="파트너, 팔 물건이 하나도 없는데? 장난치지 마!")
+            return
+
+        curr_price = db_rec.get("live", {}).get("price", 0)
+        if curr_price == 0:
+            h_p = db_rec.get("history_price", [0])
+            curr_price = h_p[-1] if h_p else 0
+
+        confirm_win = tk.Toplevel(self.root)
+        confirm_win.title("매도 확인")
+        confirm_win.geometry("400x260")
+        confirm_win.configure(bg="#000000") 
+        confirm_win.overrideredirect(True)
+        
+        x = self.root.winfo_x() + (self.root.winfo_width() // 2) - (400 // 2)
+        y = self.root.winfo_y() + (self.root.winfo_height() // 2) - (260 // 2)
+        confirm_win.geometry(f"+{x}+{y}")
+        
+        inner = tk.Frame(confirm_win, bg="#11100f")
+        inner.pack(fill="both", expand=True, padx=1, pady=1) 
+        
+        header_f = tk.Frame(inner, bg="#080808")
+        header_f.pack(fill="x")
+        tk.Label(header_f, text="◆ 거래소 매도 확인 ◆", font=("Malgun Gothic", 13, "bold"), bg="#080808", fg=BDO_GOLD_LIGHT).pack(pady=10)
+        tk.Frame(inner, bg=BDO_BORDER, height=1).pack(fill="x", padx=15)
+
+        msg = f"현재가 {curr_price:,} 은화에\n보유하신 [{self.current_item}] {qty:,}개를\n{'모두' if qty >= held else '(보유 ' + format(held, ',') + '개 중 일부)'} 매도하시겠습니까?"
+        tk.Label(inner, text=msg, font=("Malgun Gothic", 12, "bold"), bg="#11100f", fg="white", justify="center").pack(pady=20)
+
+        btn_frame = tk.Frame(inner, bg="#11100f")
+        btn_frame.pack(pady=10)
+
+        def on_yes():
+            confirm_win.destroy()
+            self.process_sell(curr_price, qty)
+
+        tk.Button(btn_frame, text="✔ 매도", font=("Malgun Gothic", 11, "bold"), bg="#782828", fg="white", activebackground="#9b3333", activeforeground="white", width=12, relief="flat", cursor="hand2", command=on_yes).pack(side="left", padx=10)
+        tk.Button(btn_frame, text="✕ 취소", font=("Malgun Gothic", 11, "bold"), bg="#2a2520", fg=BDO_TEXT, activebackground="#3a3126", activeforeground="white", width=12, relief="flat", cursor="hand2", command=confirm_win.destroy).pack(side="left", padx=10)
+        
+        self.apply_rounded_corners(confirm_win)
+        self.make_draggable(confirm_win)
+        
+        confirm_win.bind("<Escape>", lambda e: confirm_win.destroy())
+        confirm_win.focus_force() 
+        confirm_win.grab_set()
+
+    def process_sell(self, curr_price, qty):
+        db_rec = self.rec()
+        avg_price = db_rec.get("avg_price", 0)
+        
+        gross_revenue = curr_price * qty
+        tax_mult = self.calculate_tax_multiplier()
+        net_revenue = int(gross_revenue * tax_mult) 
+        
+        cost = avg_price * qty
+        profit = net_revenue - cost
+        profit_pct = (profit / cost * 100) if cost > 0 else 0
+
+        name = self.current_item
+        def _sell(db):
+            r = db[name]; r["qty"] = max(0, r["qty"] - qty)
+            if r["qty"] == 0: r["avg_price"] = 0
+            r["trade_log"].append({"t": datetime.now().isoformat(timespec="minutes"), "type": "sell", "qty": qty, "price": curr_price, "profit": int(profit)})
+        self.local_db = core.mutate_db(_sell); self.db_seen = core.db_mtime()
+        self.entry_qty.delete(0, tk.END)
+        self.update_info_panel() 
+        self.draw_chart()
+        
+        if profit > 0: self.bs_quote_label.config(text="킥킥... 팔았어! 달달한 수익 정산서를 확인해봐!")
+        else: self.bs_quote_label.config(text="앗... 적자 매도라니. 파트너, 이번 투자는 실패야...")
+
+        receipt_win = tk.Toplevel(self.root)
+        receipt_win.title("정산 영수증")
+        rw, rh = 450, 620 
+        receipt_win.geometry(f"{rw}x{rh}")
+        receipt_win.overrideredirect(True)
+        
+        bg_col = "#11100f" 
+        receipt_win.configure(bg=bg_col)
+        
+        x = self.root.winfo_x() + (self.root.winfo_width() // 2) - (rw // 2)
+        y = self.root.winfo_y() + (self.root.winfo_height() // 2) - (rh // 2)
+        receipt_win.geometry(f"+{x}+{y}")
+        
+        canvas = tk.Canvas(receipt_win, bg=bg_col, highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        
+        paper_col = "#1a1815" 
+        bd_col = "#3a3126"    
+        
+        teeth = 35
+        tooth_w = rw / teeth
+        tooth_h = 8
+        
+        points = []
+        for i in range(teeth + 1):
+            x_p = i * tooth_w
+            y_p = tooth_h if i % 2 == 0 else 0
+            points.append((x_p, y_p))
+            
+        points.append((rw - 1, rh - tooth_h))
+        
+        for i in range(teeth, -1, -1):
+            x_p = i * tooth_w
+            y_p = rh - 1 if i % 2 == 0 else rh - tooth_h - 1
+            points.append((x_p, y_p))
+            
+        points.append((0, tooth_h))
+        
+        canvas.create_polygon(points, fill=paper_col, outline=bd_col, width=1)
+
+        inner = tk.Frame(canvas, bg=paper_col)
+        canvas.create_window(rw//2, rh//2, window=inner, anchor="center")
+
+        tk.Label(inner, text="🧾 거 래 소 정 산 내 역", font=("Malgun Gothic", 16, "bold"), bg=paper_col, fg=BDO_GOLD_LIGHT).pack(pady=(10, 5))
+        tk.Label(inner, text=f"품목: {self.current_item}", font=("Malgun Gothic", 12), bg=paper_col, fg=BDO_PURPLE).pack()
+        tk.Label(inner, text="="*40, font=("Courier", 12), bg=paper_col, fg="#555555").pack(pady=5)
+
+        def add_row(parent, label, value, color="white", bold=False):
+            f = tk.Frame(parent, bg=paper_col)
+            f.pack(fill="x", padx=30, pady=4)
+            font_w = "bold" if bold else "normal"
+            tk.Label(f, text=label, font=("Malgun Gothic", 11), bg=paper_col, fg="#aaaaaa").pack(side="left")
+            tk.Label(f, text=value, font=("Malgun Gothic", 12, font_w), bg=paper_col, fg=color).pack(side="right")
+
+        add_row(inner, "매도 수량", f"{qty:,} 개")
+        add_row(inner, "매도 단가", f"{curr_price:,} 은화")
+        add_row(inner, "나의 평단가", f"{avg_price:,} 은화", color=BDO_TEXT)
+        tk.Label(inner, text="-"*45, font=("Courier", 12), bg=paper_col, fg="#555555").pack(pady=5)
+        
+        add_row(inner, "매수 원금", f"{cost:,} 은화")
+        add_row(inner, "총 판매액 (세전)", f"{gross_revenue:,} 은화")
+        
+        tax_str = "적용" if self.vp_var.get() else "미적용"
+        add_row(inner, f"세금 적용률 (밸류 {tax_str})", f"{tax_mult*100:.2f} %", color=BDO_GOLD_DARK)
+        add_row(inner, "실 수령액 (세후)", f"{net_revenue:,} 은화", color=BDO_GOLD_LIGHT, bold=True)
+        tk.Label(inner, text="="*40, font=("Courier", 12), bg=paper_col, fg="#555555").pack(pady=5)
+
+        p_color = C_UP if profit > 0 else C_DN
+        sign = "+" if profit > 0 else ""
+        add_row(inner, "최종 순손익", f"{sign}{profit:,} 은화", color=p_color, bold=True)
+        add_row(inner, "수익률", f"{sign}{profit_pct:.2f} %", color=p_color, bold=True)
+
+        tk.Frame(inner, bg=paper_col, height=30).pack()
+
+        esc_hint_lbl = tk.Label(inner, text="※ ESC 키를 누르면 영수증이 닫힙니다.", font=("Malgun Gothic", 10, "bold"), bg=paper_col, fg="#888888")
+        esc_hint_lbl.pack(side="bottom", pady=(20, 10))
+
+        self.apply_rounded_corners(receipt_win)
+        self.make_draggable(receipt_win) 
+        self.make_draggable(canvas)
+        self.make_draggable(inner)
+        
+        receipt_win.bind("<Escape>", lambda e: receipt_win.destroy())
+        receipt_win.focus_force() 
+        receipt_win.grab_set()
+
+    def select_item(self, selected_item):
+        self.current_item = selected_item
+        for name, frame, icon, text, chg in self.item_widgets:
+            bg_color = BDO_BORDER if name == selected_item else "#1a1a1a"
+            frame.config(bg=bg_color); icon.config(bg=bg_color); chg.config(bg=bg_color)
+            text.config(bg=bg_color, fg="white" if name == selected_item else BDO_TEXT)
+        self.entry_price.delete(0, tk.END); self.entry_qty.delete(0, tk.END)
+        self.update_info_panel()
+        self.draw_chart()
+
+    def draw_chart(self):
+        db_rec = self.rec()
+        dates = db_rec.get("history_dates", [])
+        f = lambda a: np.array([0 if v is None else v for v in a], dtype=float)
+        h_price, h_stock, h_sales = f(db_rec.get("history_price", [])), f(db_rec.get("history_stock", [])), f(db_rec.get("history_sales", []))
+        my_price = db_rec.get("avg_price", 0) if db_rec.get("qty", 0) > 0 else 0
+        alert = db_rec.get("alert") or {}
+
+        for ax in [self.ax_price, self.ax_stock, self.ax_sales]: ax.clear(); ax.set_facecolor('#11100f'); ax.grid(True, color='#2a2a2a', linestyle=':', linewidth=0.5)
+
+        if len(h_price) == 0:
+            self.ax_price.text(0.5, 0.5, "시세 데이터가 아직 없습니다.\n(자동 수집 대기 중이거나 거래소 미등록 품목)", color="#ff9944", fontsize=13, ha='center', va='center', transform=self.ax_price.transAxes)
+            self.vlines = []; self.hline_p = self.ax_price.axhline(y=0, alpha=0)
+            self.annot = self.ax_price.annotate("", xy=(0, 0)); self.annot.set_visible(False)
+            self.canvas.draw(); return
+
+        n = len(h_price); x_dates = np.arange(1, n + 1)
+        self.ax_price.plot(x_dates, h_price, color=C_PRICE, linewidth=2, marker='o', markersize=2)
+        y_min, y_max = h_price.min(), h_price.max()
+        if alert.get("price"): y_min, y_max = min(y_min, alert["price"]), max(y_max, alert["price"])
+        if my_price: y_min, y_max = min(y_min, my_price), max(y_max, my_price)
+        y_range = y_max - y_min if y_max > y_min else y_min * 0.1
+        self.ax_price.set_ylim(y_min - y_range * 0.2, y_max + y_range * 0.2)
+        self.ax_price.fill_between(x_dates, h_price, y_min - y_range, color=C_PRICE, alpha=0.05)
+        if my_price: self.ax_price.axhline(y=my_price, color=BDO_TEXT, linestyle='--', linewidth=1, alpha=0.8, zorder=5)
+        if alert.get("price"): self.ax_price.axhline(y=alert["price"], color="#ff9944", linestyle=':', linewidth=1.2, alpha=0.9, zorder=5)
+
+        self.ax_stock.bar(x_dates, h_stock, color=C_STOCK, width=0.8, alpha=0.9)
+        self.ax_stock.text(0.01, 0.85, "● 거래소 재고 (수집 시작일부터 기록)", color="white", fontsize=10, transform=self.ax_stock.transAxes, fontweight="bold")
+        self.ax_sales.bar(x_dates, h_sales, color=C_SALES, width=0.8, alpha=0.9)
+        self.ax_sales.text(0.01, 0.85, "● 일 판매량 (수집 시작일부터 기록)", color="white", fontsize=10, transform=self.ax_sales.transAxes, fontweight="bold")
+        self.ax_price.text(0.01, 0.85, "● 가격", color=C_PRICE, fontsize=10, transform=self.ax_price.transAxes, fontweight="bold")
+
+        step = max(1, n // 8); pos = list(range(1, n + 1, step))
+        for ax in [self.ax_price, self.ax_stock, self.ax_sales]:
+            ax.set_xlim(0.5, max(2, n) + 0.5)
+            ax.yaxis.set_major_formatter(ticker.FuncFormatter(self.num_formatter))
+            ax.tick_params(colors=BDO_TEXT, labelsize=9)
+            for sp in ax.spines.values(): sp.set_visible(False)
+            ax.spines['bottom'].set_visible(True); ax.spines['bottom'].set_color(BDO_BORDER)
+            ax.spines['left'].set_visible(True); ax.spines['left'].set_color(BDO_BORDER)
+        self.ax_sales.set_xticks(pos); self.ax_sales.set_xticklabels([dates[p - 1][5:] for p in pos])
+        self.ax_price.tick_params(labelbottom=False); self.ax_stock.tick_params(labelbottom=False)
+        self.ax_sales.tick_params(labelbottom=True)
+
+        self.vlines = [ax.axvline(x=0, color='#aaaaaa', linestyle='-', linewidth=0.8, alpha=0) for ax in [self.ax_price, self.ax_stock, self.ax_sales]]
+        self.hline_p = self.ax_price.axhline(y=0, color='#aaaaaa', linestyle='-', linewidth=0.8, alpha=0)
+        self.annot = self.ax_price.annotate("", xy=(0, 0), xytext=(0, 0), textcoords="offset points", bbox=dict(boxstyle="round4,pad=0.6", fc="#151311", ec=BDO_GOLD_DARK, lw=1, alpha=0.95), color="white", fontname="Malgun Gothic", fontsize=11, zorder=100)
+        self.annot.set_visible(False)
+        self.canvas.draw()
+
+    def on_graph_hover(self, event):
+        db_rec = self.rec(); history = db_rec.get("history_price", [])
+        if not event.inaxes or len(history) < 1 or not self.vlines:
+            for vl in self.vlines: vl.set_alpha(0)
+            self.hline_p.set_alpha(0); self.annot.set_visible(False)
+            self.fig.canvas.draw_idle()
+            return
+        if event.xdata is None: return
+        idx = max(0, min(int(round(event.xdata)) - 1, len(history) - 1))
+        x_c = idx + 1
+        y_p = history[idx]
+        hs, ha = db_rec.get("history_stock", []), db_rec.get("history_sales", [])
+        y_st = hs[idx] if idx < len(hs) else None
+        y_sa = ha[idx] if idx < len(ha) else None
+        day = db_rec.get("history_dates", [""] * len(history))[idx]
+
+        for vl in self.vlines: vl.set_xdata([x_c, x_c]); vl.set_alpha(1)
+        if event.inaxes == self.ax_price: self.hline_p.set_ydata([y_p, y_p]); self.hline_p.set_alpha(1)
+        else: self.hline_p.set_alpha(0)
+
+        fmt = lambda v: f"{v:,}" if v is not None else "미수집"
+        txt = f"■ {day} (D-{len(history) - x_c})\n가격: {y_p:,}\n재고: {fmt(y_st)}\n판매: {fmt(y_sa)}"
+        mp, mq = db_rec.get("avg_price", 0), db_rec.get("qty", 0)
+        edge_color = BDO_GOLD_DARK
+        if mp > 0 and mq > 0:
+            profit = (y_p - mp) * mq
+            txt += f"\n\n평단: {mp:,}\n손익: {'+' if profit > 0 else ''}{int(profit):,}"
+            edge_color = "#d6ad5e" if profit > 0 else "#8c52ff"
+
+        self.annot.xy = (x_c, y_p)
+        self.annot.set_text(txt)
+        self.annot.get_bbox_patch().set_edgecolor(edge_color)
+        offset_x, offset_y = 15, 15
+        if event.x > self.fig.bbox.width * 0.7: offset_x = -150
+        if event.y > self.fig.bbox.height * 0.7: offset_y = -110
+        elif event.y < self.fig.bbox.height * 0.3: offset_y = 30
+        self.annot.xyann = (offset_x, offset_y)
+        self.annot.set_visible(True)
+        self.fig.canvas.draw_idle()
+
+    # ==========================================
+    # 흑정령 AI (연구소 패치노트 분석)
+    # ==========================================
+    def start_manual_analysis(self, force=False):
+        user_key = self.api_entry.get().strip()
+        if not user_key and not (core.load_cfg().get("ai_proxy_url") or ver.AI_PROXY_URL or core.load_cfg().get("gemini_key")):
+            messagebox.showwarning("AI 설정 없음", "AI 서버 주소가 설정되지 않았습니다. Groq/Gemini 키를 입력하거나 관리자에게 문의하세요."); return
+        if user_key: core.mutate_cfg(lambda c: c.__setitem__("groq_key", user_key))
+        self.analyze_btn.config(state=tk.DISABLED, text=" 기운 모으는 중... ")
+        for w in self.result_container.winfo_children(): w.destroy()
+        tk.Label(self.result_container, text="[시스템] 흑정령이 연구소를 터는 중...", bg=BDO_PANEL_BG, fg=BDO_TEXT, font=("Malgun Gothic", 12)).pack(pady=10)
+        threading.Thread(target=self.run_analysis, args=(user_key, force), daemon=True).start()
+
+    def extract_relevant(self, text, limit=6000):
+        """패치노트 전문에서 거래소/아이템/수익 관련 줄만 (앞뒤 1줄 포함) 추려 토큰 절약 + 뒤쪽 내용 누락 방지"""
+        kws = ["거래소", "은화", "아이템", "재료", "드롭", "획득", "보상", "사냥터", "제작", "가공", "블랙스톤", "결정",
+               "파편", "카프라스", "흑결정", "기억", "수수료", "판매", "구매", "교환", "상자", "주화", "경험치"]
+        names = list(core.get_watch_items())
+        lines = [l.strip() for l in text.split("\n") if l.strip() and re.search("[가-힣]", l)]   # 영문 중복 문단 제외
+        keep = set()
+        for i, l in enumerate(lines):
+            if any(k in l for k in kws) or any(n in l for n in names):
+                keep.update(range(max(0, i - 1), min(len(lines), i + 2)))
+        out, total = [], 0
+        for i in sorted(keep):
+            if total + len(lines[i]) > limit: break
+            out.append(lines[i]); total += len(lines[i]) + 1
+        return "\n".join(out) or text[:limit]
+
+    def market_context(self):
+        rows = []
+        for n in self.display_items():
+            hp = [p for p in self.rec(n).get("history_price", []) if p]
+            if not hp: continue
+            chg = f"{(hp[-1] - hp[-8]) / hp[-8] * 100:+.1f}%" if len(hp) > 7 and hp[-8] else "N/A"
+            rows.append(f"- {n}: 현재가 {hp[-1]:,}, 7일 {chg}")
+        return "\n".join(rows)
+
+    def run_analysis(self, user_key, force=False):
+        base = "https://www.global-lab.playblackdesert.com"
+        try:
+            html = core.http_get(base + "/ko-KR/News/Notice?boardType=2", timeout=12, headers={"Referer": base + "/"}).decode("utf-8", "ignore")
+            soup = BeautifulSoup(html, "html.parser")
+            cands = []
+            for a in soup.find_all("a", href=re.compile(r"Notice/Detail")):
+                if "업데이트" in a.get_text():
+                    m = re.search(r"_boardNo=(\d+)", a["href"])
+                    cands.append((int(m.group(1)) if m else 0, a["href"], " ".join(a.get_text().split())))
+            if not cands: raise RuntimeError("업데이트 공지를 찾지 못했습니다 (게시판 구조 변경 가능)")
+            cands.sort(reverse=True)
+            _, href, src_title = cands[0]
+            link = href if href.startswith("http") else base + href
+
+            cache = core.load_cfg().get("ai_cache", {})
+            cached = (not force) and cache.get("url") == link and cache.get("result")
+            if cached:
+                resp_text = cache["result"]
+            else:
+                detail = core.http_get(link, timeout=12, headers={"Referer": base + "/"}).decode("utf-8", "ignore")
+                dsoup = BeautifulSoup(detail, "html.parser")
+                area = dsoup.select_one(".board_view_body") or dsoup.select_one(".wrap_news_content") or dsoup.select_one(".content") or dsoup.body
+                text = area.get_text("\n", strip=True) if area else ""
+                if len(text) < 100: raise RuntimeError("패치노트 본문을 읽지 못했습니다")
+                patch = self.extract_relevant(text)
+
+                system_prompt = """너는 검은사막의 탐욕스럽고 장난기 많은 '흑정령'이다.
+
+[★절대 규칙★]
+1. '흑랑', '금수랑', '워리어' 같은 직업명, 스킬(기술) 변경, 클래스 밸런스 패치는 아이템이 아니다. 100% 무시해라.
+2. 패치노트에서 오직 '거래소 시세에 영향을 주는 재료/장비 아이템', '사냥터 은화 수익', '거래소 시스템(수수료 등)'만 찾아라.
+3. 아래 [내 감시 종목]과 직접 관련된 내용이면 반드시 그 종목명을 제목에 넣어라. 없는 내용을 지어내지 마라.
+4. 조건에 맞는 내용이 단 하나도 없으면 딱 한 줄 'NO_ITEM' 만 출력하고 종료해라.
+
+[정상 출력 포맷: 최대 4줄, 각 줄은 '제목|설명']
+히히! 파트너, [실제 아이템명] 냄새가 나! 은화 준비해!|[패치 내용 1문장] 시세 영향(추정): [상승/하락/불확실 + 이유 1문장]"""
+                user_prompt = f"[내 감시 종목 현황]\n{self.market_context()}\n\n[패치노트 발췌: {src_title}]\n{patch}"
+                import bdo_ai
+                resp_text, prov = bdo_ai.ask(system_prompt, user_prompt); core.log(f"AI 분석 완료: {prov}")
+                if "NO_ITEM" in resp_text and "|" not in resp_text:
+                    resp_text = "히히! 파트너, 이번 업데이트는 돈 냄새가 하나도 안 나! 사냥이나 하러 가자!|거래소 시세나 수익에 영향을 주는 아이템 패치가 없습니다."
+                core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title}))
+            self.root.after(0, self.build_news_ui, resp_text, src_title + ("  (저장된 분석 · ↻로 다시 분석)" if cached else ""))
+            self.root.after(0, lambda: self.bs_quote_label.config(text="히히! 분석 끝났어! 아래 글자를 눌러봐!"))
+        except Exception as e:
+            core.log(f"AI 분석 실패: {e!r}")
+            self.root.after(0, self.build_news_ui, f"앗, 파트너! 기운 부족!|{type(e).__name__}: {str(e)[:200]}", "")
+            self.root.after(0, lambda: self.bs_quote_label.config(text="킥킥... 통신 중에 방해꾼을 만났어!"))
+        finally:
+            self.root.after(0, lambda: self.analyze_btn.config(state=tk.NORMAL, text=" ✦ 최신 연구소 소식 분석 "))
+
+    def build_news_ui(self, raw, src=""):
+        for w in self.result_container.winfo_children(): w.destroy()
+        if src: tk.Label(self.result_container, text=f"📰 {src}", font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg="#888888", anchor="w").pack(fill="x", pady=(0, 3))
+        n = 0
+        for line in raw.split('\n'):
+            if '|' not in line: continue
+            t, c = line.split('|', 1)
+            t = re.sub(r"^[\s\-\*\d\.\)•·]+", "", t).replace("**", "").strip()
+            c = c.replace("**", "").strip()
+            if t and c: NewsAccordionItem(self.result_container, t, c).pack(fill="x", pady=2); n += 1
+        if n == 0:
+            tk.Label(self.result_container, text=raw[:400], font=("Malgun Gothic", 11), bg=BDO_PANEL_BG, fg=BDO_TEXT, justify="left", wraplength=1000).pack(anchor="w")
+
+    # ==========================================
+    # 알림 / 종목 관리 / 거래내역 / 창 크기
+    # ==========================================
+    def refresh_alert_label(self):
+        al = self.rec().get("alert") or {}
+        if al.get("price"):
+            self.lbl_alert.config(text=f"🔔 {'≥' if al.get('op') == '>=' else '≤'} {al['price']:,}", fg="#ff9944")
+        else: self.lbl_alert.config(text="🔔 알림 없음", fg="#666666")
+
+    def set_alert(self):
+        try: p = int(self.alert_price_var.get().replace(",", "").strip())
+        except ValueError: self.bs_quote_label.config(text="알림 가격을 숫자로 입력해줘, 파트너!"); return
+        if p <= 0: return
+        op = ">=" if self.alert_op_var.get() == "이상" else "<="; name = self.current_item
+        def f(db): db.setdefault(name, core.new_rec())["alert"] = {"op": op, "price": p, "fired": ""}
+        self.local_db = core.mutate_db(f); self.db_seen = core.db_mtime()
+        self.alert_price_var.set(""); self.refresh_alert_label(); self.draw_chart()
+        self.bs_quote_label.config(text=f"킥킥, [{name}] {p:,} 은화 {self.alert_op_var.get()}이면 앱이 꺼져 있어도 PC에서 알려줄게!")
+
+    def clear_alert(self):
+        name = self.current_item
+        def f(db):
+            if name in db: db[name]["alert"] = None
+        self.local_db = core.mutate_db(f); self.db_seen = core.db_mtime()
+        self.refresh_alert_label(); self.draw_chart()
+
+    def popup(self, w, h, title):
+        win = tk.Toplevel(self.root); win.overrideredirect(True); win.configure(bg="#000000")
+        x = self.root.winfo_x() + (self.root.winfo_width() - w) // 2; y = self.root.winfo_y() + (self.root.winfo_height() - h) // 2
+        win.geometry(f"{w}x{h}+{x}+{y}")
+        inner = tk.Frame(win, bg="#11100f"); inner.pack(fill="both", expand=True, padx=1, pady=1)
+        hf = tk.Frame(inner, bg="#080808"); hf.pack(fill="x")
+        tk.Label(hf, text=title, font=("Malgun Gothic", 13, "bold"), bg="#080808", fg=BDO_GOLD_LIGHT).pack(pady=8)
+        tk.Label(inner, text="※ ESC 키로 닫기", font=("Malgun Gothic", 9), bg="#11100f", fg="#777777").pack(side="bottom", pady=4)
+        self.apply_rounded_corners(win); self.make_draggable(win)
+        win.bind("<Escape>", lambda e: win.destroy()); win.focus_force(); win.grab_set()
+        return win, inner
+
+    def add_watch_item(self, iid, nm):
+        """시장 순위 창/검색에서 호출(백그라운드 스레드): 거래소 등록 확인 후 감시 목록에 추가 → (성공여부, 메시지)"""
+        try: live = core.fetch_item(iid)
+        except Exception as e: return False, f"확인 실패: {str(e)[:80]}"
+        if not live: return False, "거래소에 등록되지 않은(가격 0) 품목입니다."
+        name = nm if not nm.startswith("ID ") else (live.get("name") or nm)
+        def f(c):
+            c.setdefault("custom_items", {})[name] = iid
+            c["removed_items"] = [x for x in c.get("removed_items", []) if x != name]
+        core.mutate_cfg(f)
+        def done():
+            self.current_item = name; self.refreshing = False; self.refresh_market()
+            self.bs_quote_label.config(text=f"히히! [{name}] 감시 종목에 추가했어!")
+        self.root.after(0, done)
+        return True, f"[{name}] 감시 종목에 추가했습니다."
+
+    def check_update_async(self):
+        def bg():
+            try:
+                import bdo_update
+                info = bdo_update.check()
+            except Exception as e:
+                core.log(f"업데이트 확인 실패: {str(e)[:100]}"); return
+            if info: self.root.after(0, lambda: self.show_update_btn(info))
+        threading.Thread(target=bg, daemon=True).start()
+
+    def show_update_btn(self, info):
+        import bdo_update
+        def go():
+            if not messagebox.askyesno("업데이트", f"새 버전 {info['version']} 이(가) 있습니다.\n지금 설치하고 다시 시작할까요?"): return
+            b.config(text="다운로드 중...", state=tk.DISABLED)
+            def bg():
+                try: path = bdo_update.download(info)
+                except Exception as e:
+                    msg = str(e)[:100]; self.root.after(0, lambda: (b.config(text="업데이트 실패", state=tk.NORMAL), messagebox.showerror("업데이트 실패", msg))); return
+                self.root.after(0, lambda: bdo_update.install_and_exit(path, self.root))
+            threading.Thread(target=bg, daemon=True).start()
+        b = tk.Button(self.tool_row, text=f"새 버전 {info['version']}", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=go)
+        b.pack(side="right", padx=4)
+
+    def show_market_window(self):
+        import bdo_marketui
+        bdo_marketui.open_market_window(self, self.add_watch_item)
+
+    def show_add_dialog(self):
+        win, inner = self.popup(440, 470, "◆ 감시 종목 추가 ◆")
+        tk.Label(inner, text="아이템 이름 또는 ID를 입력하고 Enter", font=("Malgun Gothic", 10), bg="#11100f", fg=BDO_TEXT).pack(pady=(10, 2))
+        ent = tk.Entry(inner, bg="#1c1916", fg="white", insertbackground="white", relief="flat", font=("Malgun Gothic", 12), highlightbackground=BDO_BORDER, highlightthickness=1)
+        ent.pack(fill="x", padx=20, pady=4); ent.focus_set()
+        lb = tk.Listbox(inner, bg="#1c1916", fg=BDO_GOLD_LIGHT, selectbackground="#3a3126", selectforeground="white", height=10, relief="flat", font=("Malgun Gothic", 11), highlightthickness=0)
+        lb.pack(fill="both", expand=True, padx=20, pady=6)
+        info = tk.Label(inner, text="", font=("Malgun Gothic", 10), bg="#11100f", fg="#aaaaaa", wraplength=390, justify="left"); info.pack(padx=20, anchor="w")
+        res = []
+        def alive(): return win.winfo_exists()
+        def show(rows):
+            if not alive(): return
+            res[:] = rows; lb.delete(0, tk.END)
+            for i, n in rows: lb.insert(tk.END, f"{n}   (ID {i})")
+            info.config(text=f"{len(rows)}건" if rows else "검색 결과가 없습니다.")
+        def do_search(*_):
+            q = ent.get().strip()
+            if not q: return
+            if q.isdigit(): show([(int(q), f"ID {q}")]); return
+            info.config(text="검색 중...")
+            def bg():
+                try: rows = core.search_items(q)
+                except Exception as e:
+                    msg = f"검색 실패: {str(e)[:80]}"; win.after(0, lambda: alive() and info.config(text=msg)); return
+                win.after(0, lambda: show(rows))
+            threading.Thread(target=bg, daemon=True).start()
+        def do_add():
+            sel = lb.curselection()
+            if not sel: info.config(text="목록에서 종목을 선택하세요."); return
+            iid, nm = res[sel[0]]; info.config(text="거래소 확인 중...")
+            def bg():
+                try: live = core.fetch_item(iid)
+                except Exception as e:
+                    msg = f"확인 실패: {str(e)[:80]}"; win.after(0, lambda: alive() and info.config(text=msg)); return
+                if not live: win.after(0, lambda: alive() and info.config(text="거래소에 등록되지 않은(가격 0) 품목입니다.")); return
+                name = nm if not nm.startswith("ID ") else (live.get("name") or nm)
+                def f(c):
+                    c.setdefault("custom_items", {})[name] = iid
+                    c["removed_items"] = [x for x in c.get("removed_items", []) if x != name]
+                core.mutate_cfg(f)
+                def done():
+                    if alive(): win.destroy()
+                    self.current_item = name; self.refreshing = False; self.refresh_market()
+                    self.bs_quote_label.config(text=f"히히! [{name}] 감시 종목에 추가했어!")
+                win.after(0, done)
+            threading.Thread(target=bg, daemon=True).start()
+        ent.bind("<Return>", do_search); lb.bind("<Double-Button-1>", lambda e: do_add())
+        bf = tk.Frame(inner, bg="#11100f"); bf.pack(pady=6)
+        tk.Button(bf, text="검색", font=("Malgun Gothic", 10, "bold"), bg="#3a3126", fg="white", relief="flat", width=8, cursor="hand2", command=do_search).pack(side="left", padx=6)
+        tk.Button(bf, text="＋ 추가", font=("Malgun Gothic", 10, "bold"), bg="#782828", fg="white", relief="flat", width=8, cursor="hand2", command=do_add).pack(side="left", padx=6)
+
+    def item_context_menu(self, event, name):
+        m = tk.Menu(self.root, tearoff=0, bg="#1c1916", fg=BDO_GOLD_LIGHT, activebackground="#3a3126", activeforeground="white")
+        m.add_command(label=f"'{name}' 목록에서 삭제", command=lambda: self.remove_item(name))
+        m.tk_popup(event.x_root, event.y_root)
+
+    def remove_item(self, name):
+        if name in core.FIXED_ITEMS: self.bs_quote_label.config(text="그건 고정 종목이라 지울 수 없어, 파트너!"); return
+        if self.rec(name).get("qty", 0) > 0: self.bs_quote_label.config(text="아직 보유 중인 종목이야! 먼저 팔아."); return
+        def f(c):
+            c.get("custom_items", {}).pop(name, None)
+            if name in core.POOL_ITEMS: c.setdefault("removed_items", []).append(name)
+        core.mutate_cfg(f)
+        if self.current_item == name: self.current_item = list(core.FIXED_ITEMS)[0]
+        self.rebuild_list_keep()
+
+    def show_trade_log(self):
+        win, inner = self.popup(560, 460, f"◆ 거래 내역 - {self.current_item} ◆")
+        txt = tk.Text(inner, bg="#1c1916", fg=BDO_TEXT, relief="flat", font=("Malgun Gothic", 11), height=14, highlightthickness=0, wrap="none")
+        txt.pack(fill="both", expand=True, padx=15, pady=8)
+        logs = list(reversed(self.rec().get("trade_log", [])))[:60]
+        if not logs: txt.insert(tk.END, "거래 내역이 없습니다.")
+        for t in logs:
+            if t.get("type") == "buy": txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  매수  {t['qty']:,}개 @ {t['price']:,}\n")
+            else:
+                pf = t.get("profit", 0); txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  매도  {t['qty']:,}개 @ {t['price']:,}  손익 {'+' if pf > 0 else ''}{pf:,}\n")
+        txt.config(state="disabled")
+
+    def init_window_extras(self):
+        self.root.minsize(1100, 720)
+        self.root.after(4000, self.check_update_async)
+        self.grip = tk.Label(self.root, text="◢", bg=BDO_BG, fg="#6b5a3a", cursor="size_nw_se", font=("Malgun Gothic", 11))
+        self.grip.place(relx=1.0, rely=1.0, anchor="se"); self.grip.lift()
+        self.grip.bind("<ButtonPress-1>", lambda e: setattr(self, "_rs", (e.x_root, e.y_root, self.root.winfo_width(), self.root.winfo_height())))
+        def do_resize(e):
+            x0, y0, w0, h0 = self._rs
+            self.root.geometry(f"{max(1100, w0 + e.x_root - x0)}x{max(720, h0 + e.y_root - y0)}")
+        self.grip.bind("<B1-Motion>", do_resize)
+        self.grip.bind("<ButtonRelease-1>", lambda e: self.apply_rounded_corners(self.root))
+        self.root.after(30000, self.watch_db)
+
+    def toggle_maximize(self):
+        if self._max_geo:
+            self.root.geometry(self._max_geo); self._max_geo = None
+        else:
+            self._max_geo = self.root.geometry()
+            self.root.geometry(f"{self.root.winfo_screenwidth()}x{self.root.winfo_screenheight() - 48}+0+0")
+        self.root.after(120, lambda: self.apply_rounded_corners(self.root))
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = BDOTerminalApp(root)
+    root.mainloop()
