@@ -296,14 +296,6 @@ class BDOTerminalApp:
         self.api_frame = tk.Frame(self.title_bar, bg="#080808")
         self.api_frame.pack(side="left", fill="x", expand=True, padx=20)
         
-        tk.Label(self.api_frame, text="🔑 개인 Groq 키(선택):", font=("Malgun Gothic", 10, "bold"), bg="#080808", fg="#aaaaaa").pack(side="left")
-        self.api_entry = tk.Entry(self.api_frame, width=34, bg="#11100f", fg="white", show="*", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
-        self.api_entry.pack(side="left", padx=5)
-        self.api_entry.insert(0, core.load_cfg().get("groq_key") or os.environ.get("GROQ_API_KEY", ""))
-        self.api_entry.bind("<FocusOut>", lambda e: core.mutate_cfg(lambda c: c.__setitem__("groq_key", self.api_entry.get().strip())))
-        key_link = tk.Label(self.api_frame, text="키 발급", font=("Malgun Gothic", 9, "underline"), bg="#080808", fg="#6b9fff", cursor="hand2")
-        key_link.pack(side="left"); key_link.bind("<Button-1>", lambda e: webbrowser.open("https://console.groq.com/keys"))
-        
         self.status_lbl = tk.Label(self.api_frame, text="📡 시스템 로드 중...", font=("Malgun Gothic", 10, "bold"), bg="#080808", fg="#aaaaaa")
         self.status_lbl.pack(side="right", padx=10)
 
@@ -357,7 +349,10 @@ class BDOTerminalApp:
         self.list_panel = tk.Frame(self.bottom_frame, bg=BDO_PANEL_BG, width=330, highlightbackground=BDO_BORDER, highlightthickness=2)
         self.list_panel.pack(side="left", fill="y", padx=(0, 10))
         self.list_panel.pack_propagate(False) 
-        tk.Label(self.list_panel, text="◆ 감시 종목 리스트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=15, pady=8)
+        _lh = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _lh.pack(fill="x", padx=15, pady=8)
+        tk.Label(_lh, text="◆ 감시 종목 리스트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
+        _ab = tk.Label(_lh, text="＋ 추가", font=("Malgun Gothic", 10, "bold"), bg="#8c52ff", fg="white", padx=10, pady=3, cursor="hand2"); _ab.pack(side="right")
+        _ab.bind("<Button-1>", lambda e: self.show_market_window("browse"))
         tk.Frame(self.list_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
 
         _lw = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _lw.pack(fill="both", expand=True)
@@ -436,7 +431,7 @@ class BDOTerminalApp:
         tk.Button(g, text="알림 설정", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg="white", relief="flat", cursor="hand2", command=self.set_alert).pack(side="left", padx=(6, 2))
         tk.Button(g, text="해제", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_TEXT, relief="flat", cursor="hand2", command=self.clear_alert).pack(side="left", padx=2)
         g = grp(self.tool_row)
-        tk.Button(g, text="★ 관심종목", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=lambda: self.show_market_window("mine")).pack(side="left", padx=2)
+        tk.Button(g, text="＋ 종목 찾기·추가", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=lambda: self.show_market_window("browse")).pack(side="left", padx=2)
         tk.Button(g, text="시장 순위", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_market_window).pack(side="left", padx=2)
         tk.Button(g, text="📜 거래내역", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_trade_log).pack(side="left", padx=2)
         tk.Frame(self.chart_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
@@ -848,10 +843,9 @@ class BDOTerminalApp:
     # 흑정령 AI (연구소 패치노트 분석)
     # ==========================================
     def start_manual_analysis(self, force=False):
-        user_key = self.api_entry.get().strip()
-        if not user_key and not (core.load_cfg().get("ai_proxy_url") or ver.AI_PROXY_URL or core.load_cfg().get("gemini_key")):
-            messagebox.showwarning("AI 설정 없음", "AI 서버 주소가 설정되지 않았습니다. Groq/Gemini 키를 입력하거나 관리자에게 문의하세요."); return
-        if user_key: core.mutate_cfg(lambda c: c.__setitem__("groq_key", user_key))
+        user_key = ""
+        if not (core.load_cfg().get("ai_proxy_url") or ver.AI_PROXY_URL or core.load_cfg().get("gemini_key")):
+            messagebox.showwarning("AI 설정 없음", "AI 서버 주소가 설정되지 않았습니다. 관리자에게 문의하세요."); return
         self.analyze_btn.config(state=tk.DISABLED, text=" 기운 모으는 중... ")
         for w in self.result_container.winfo_children(): w.destroy()
         tk.Label(self.result_container, text="[시스템] 흑정령이 연구소를 터는 중...", bg=BDO_PANEL_BG, fg=BDO_TEXT, font=("Malgun Gothic", 12)).pack(pady=10)
