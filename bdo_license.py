@@ -3,6 +3,7 @@
 import hashlib, json, os, platform, socket, time, urllib.request, urllib.error
 import bdo_core as core
 import bdo_version as ver
+from bdo_dpi import S
 
 LIC_PATH = os.path.join(core.DATA_DIR, "license.json")
 GRACE_DAYS = 14                                     # 서버에 못 닿아도 마지막 인증 후 이 기간은 사용 허용
@@ -80,7 +81,7 @@ def gate(root_factory=None):
 def _ask_code():
     import tkinter as tk
     BG, PANEL, GOLD, PURPLE = "#11100f", "#1c1916", "#e8d0a9", "#8c52ff"
-    win = tk.Tk(); win.title("BDO 흑정령의 암시장 - 초대코드"); win.configure(bg=BG); win.geometry("440x270"); win.resizable(False, False)
+    win = tk.Tk(); win.title("BDO 흑정령의 암시장 - 초대코드"); win.configure(bg=BG); win.geometry(f"{S(440)}x{S(270)}"); win.resizable(False, False)
     win.eval("tk::PlaceWindow . center")
     result = {"ok": False}
     tk.Label(win, text="◆ 초대코드 입력", font=("Malgun Gothic", 15, "bold"), bg=BG, fg=GOLD).pack(pady=(22, 4))

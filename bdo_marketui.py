@@ -50,6 +50,8 @@ class DarkScroll(tk.Canvas):
 
 def shell(parent, w, h, title, resizable=False, minsize=(760, 520)):
     """프레임리스 라운드 창. -> (win, body, titlebar)"""
+    from bdo_dpi import S
+    w, h = S(w), S(h); minsize = (S(minsize[0]), S(minsize[1]))
     win = tk.Toplevel(parent); win.overrideredirect(True); win.configure(bg=LINE)
     try: x = parent.winfo_x() + (parent.winfo_width() - w) // 2; y = parent.winfo_y() + (parent.winfo_height() - h) // 2
     except Exception: x = y = 80

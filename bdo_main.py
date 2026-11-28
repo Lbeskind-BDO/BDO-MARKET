@@ -20,6 +20,9 @@ import random
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bdo_core as core
+import bdo_dpi as dpi
+dpi.init()
+from bdo_dpi import S
 
 # ==========================================
 # ★ 통신 모듈 & SSL 무시 
@@ -85,7 +88,7 @@ class RCard(tk.Frame):
         self._cv.place(x=0, y=0, relwidth=1, relheight=1)
         self._cv.bind("<Configure>", self._cfg)
         self.inner = tk.Frame(self, bg=bg); self.inner.pack(fill="both", expand=True, padx=pad, pady=pad)
-        if width: self.configure(width=width); self.pack_propagate(False)
+        if width: self.configure(width=S(width)); self.pack_propagate(False)
     def _cfg(self, e):
         w, h = e.width, e.height; r = max(1, min(self._r, h // 2, w // 2))
         self._cv.delete("rr")
@@ -118,7 +121,8 @@ class BDOTerminalApp:
     def __init__(self, root):
         self.root = root
         self.root.title("BDO 흑정령의 암시장")
-        self.root.geometry("1450x960")
+        _w, _h, _x, _y, self._start_max = dpi.saved_geometry()
+        self.root.geometry(f"{_w}x{_h}+{_x}+{_y}")
         
         self.root.configure(bg="#000000")
         self.root.overrideredirect(True)
@@ -195,7 +199,12 @@ class BDOTerminalApp:
         y = event.y_root - self.drag_y
         self.root.geometry(f"+{x}+{y}")
 
+    def save_win_state(self):
+        try: dpi.save_window(self._max_geo or self.root.geometry(), bool(self._max_geo))
+        except Exception: pass
+
     def close_app(self):
+        self.save_win_state()
         self.root.destroy()
 
     def minimize_app(self):
@@ -551,7 +560,7 @@ class BDOTerminalApp:
         self.bs_dialog_frame = tk.Frame(self.top_panel, bg=BDO_PANEL_BG)
         self.bs_dialog_frame.pack(fill="x", padx=10, pady=6)
         try:
-            img = Image.open(core.asset("흑정령.webp")).resize((38, 38), Image.Resampling.LANCZOS)
+            img = Image.open(core.asset("흑정령.webp")).resize((S(38), S(38)), Image.Resampling.LANCZOS)
             self.images['bs_main'] = ImageTk.PhotoImage(img)
             tk.Label(self.bs_dialog_frame, image=self.images['bs_main'], bg=BDO_PANEL_BG).pack(side="left", padx=(0, 15))
         except:
@@ -802,7 +811,7 @@ class BDOTerminalApp:
             row_frame.pack(fill="x", padx=10, pady=2)
             try:
                 p = core.asset(f"{item_name}.webp")
-                img = Image.open(p).resize((28, 28), Image.Resampling.LANCZOS)
+                img = Image.open(p).resize((S(28), S(28)), Image.Resampling.LANCZOS)
                 self.images[item_name] = ImageTk.PhotoImage(img)
                 icon_lbl = tk.Label(row_frame, image=self.images[item_name], bg="#1a1a1a")
             except Exception:
@@ -875,12 +884,12 @@ class BDOTerminalApp:
 
         confirm_win = tk.Toplevel(self.root)
         confirm_win.title("매도 확인")
-        confirm_win.geometry("400x260")
+        confirm_win.geometry(f"{S(400)}x{S(260)}")
         confirm_win.configure(bg="#000000") 
         confirm_win.overrideredirect(True)
         
-        x = self.root.winfo_x() + (self.root.winfo_width() // 2) - (400 // 2)
-        y = self.root.winfo_y() + (self.root.winfo_height() // 2) - (260 // 2)
+        x = self.root.winfo_x() + (self.root.winfo_width() // 2) - (S(400) // 2)
+        y = self.root.winfo_y() + (self.root.winfo_height() // 2) - (S(260) // 2)
         confirm_win.geometry(f"+{x}+{y}")
         
         inner = tk.Frame(confirm_win, bg="#17161d")
@@ -938,7 +947,7 @@ class BDOTerminalApp:
 
         receipt_win = tk.Toplevel(self.root)
         receipt_win.title("정산 영수증")
-        rw, rh = 450, 620 
+        rw, rh = S(450), S(620)
         receipt_win.geometry(f"{rw}x{rh}")
         receipt_win.overrideredirect(True)
         
@@ -957,7 +966,7 @@ class BDOTerminalApp:
         
         teeth = 35
         tooth_w = rw / teeth
-        tooth_h = 8
+        tooth_h = S(8)
         
         points = []
         for i in range(teeth + 1):
@@ -1262,6 +1271,7 @@ class BDOTerminalApp:
         self.refresh_alert_label(); self.draw_chart()
 
     def popup(self, w, h, title):
+        w, h = S(w), S(h)
         win = tk.Toplevel(self.root); win.overrideredirect(True); win.configure(bg="#000000")
         x = self.root.winfo_x() + (self.root.winfo_width() - w) // 2; y = self.root.winfo_y() + (self.root.winfo_height() - h) // 2
         win.geometry(f"{w}x{h}+{x}+{y}")
@@ -1401,14 +1411,14 @@ class BDOTerminalApp:
         txt.config(state="disabled")
 
     def init_window_extras(self):
-        self.root.minsize(1280, 760)
+        self.root.minsize(S(1280), S(760))
         self.root.after(4000, self.check_update_async)
         self.grip = tk.Label(self.root, text="◢", bg=BDO_BG, fg="#6b5a3a", cursor="size_nw_se", font=("Malgun Gothic", 11))
         self.grip.place(relx=1.0, rely=1.0, anchor="se"); self.grip.lift()
         self.grip.bind("<ButtonPress-1>", lambda e: setattr(self, "_rs", (e.x_root, e.y_root, self.root.winfo_width(), self.root.winfo_height())))
         def do_resize(e):
             x0, y0, w0, h0 = self._rs
-            self.root.geometry(f"{max(1280, w0 + e.x_root - x0)}x{max(760, h0 + e.y_root - y0)}")
+            self.root.geometry(f"{max(S(1280), w0 + e.x_root - x0)}x{max(S(760), h0 + e.y_root - y0)}")
         self.grip.bind("<B1-Motion>", do_resize)
         self.grip.bind("<ButtonRelease-1>", lambda e: self.apply_rounded_corners(self.root))
         self._rc_size = (0, 0); self._rc_job = None
@@ -1419,6 +1429,13 @@ class BDOTerminalApp:
             if self._rc_job: self.root.after_cancel(self._rc_job)
             self._rc_job = self.root.after(60, lambda: self.apply_rounded_corners(self.root))
         self.root.bind("<Configure>", on_cfg, add="+")
+        self._ws_job = None
+        def on_move(e):
+            if e.widget is not self.root: return
+            if self._ws_job: self.root.after_cancel(self._ws_job)
+            self._ws_job = self.root.after(1500, self.save_win_state)
+        self.root.bind("<Configure>", on_move, add="+")
+        if getattr(self, "_start_max", False): self.root.after(400, self.toggle_maximize)
         self.root.after(30000, self.watch_db)
 
     def toggle_maximize(self):
@@ -1426,7 +1443,7 @@ class BDOTerminalApp:
             self.root.geometry(self._max_geo); self._max_geo = None
         else:
             self._max_geo = self.root.geometry()
-            self.root.geometry(f"{self.root.winfo_screenwidth()}x{self.root.winfo_screenheight() - 48}+0+0")
+            l, t, r, b = dpi.work_rect(self.root.winfo_x() + 80, self.root.winfo_y() + 20); self.root.geometry(f"{r - l}x{b - t}+{l}+{t}")
         self.root.after(120, lambda: self.apply_rounded_corners(self.root))
 
 
