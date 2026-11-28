@@ -103,6 +103,7 @@ def save_window(geo, maximized):
 
 # ---------------------------------------------------------------- tkinter 보정 (글꼴은 tk scaling, 여백/크기는 아래에서 배율 적용)
 _patched = False
+_RAW = {}
 def _sv(v):
     if isinstance(v, bool): return v
     if isinstance(v, (int, float)): return int(round(v * F))
@@ -122,6 +123,7 @@ def _patch_tk():
     if _patched: return
     _patched = True
     P = ("padx", "pady", "ipadx", "ipady")
+    _RAW.update(pack=tk.Pack.pack_configure, grid=tk.Grid.grid_configure, place=tk.Place.place_configure)
     tk.Pack.pack_configure = tk.Pack.pack = _wrap_cfg(tk.Pack.pack_configure, P)
     tk.Grid.grid_configure = tk.Grid.grid = _wrap_cfg(tk.Grid.grid_configure, P)
     tk.Place.place_configure = tk.Place.place = _wrap_cfg(tk.Place.place_configure, ("x", "y", "width", "height"))
@@ -153,15 +155,74 @@ def scale_for(x, y):
     if not r: return F
     return max(0.7, min(2.0, round((r[0][3] - r[0][1]) / 1440.0 * 20) / 20))
 
-def needs_restart(x, y):
-    """창이 다른 해상도의 모니터로 옮겨졌는지(자동 배율일 때만)."""
-    return (not _FIXED) and abs(scale_for(x, y) - F) > 0.04
+def needs_rescale(x, y):
+    """창이 다른 해상도의 모니터로 옮겨졌으면 새 배율, 아니면 None (자동 배율일 때만)."""
+    if _FIXED: return None
+    nf = scale_for(x, y)
+    return nf if abs(nf - F) > 0.04 else None
 
-def relaunch():
-    import subprocess
+def set_scale(nf, root=None):
+    global F
+    F = nf
     try:
-        if getattr(sys, "frozen", False): subprocess.Popen([sys.executable], close_fds=True)
-        else: subprocess.Popen([sys.executable, os.path.abspath(sys.argv[0])], close_fds=True, cwd=os.getcwd())
-        return True
+        if root is not None: root.tk.call("tk", "scaling", 96 / 72 * F)
+    except Exception: pass
+    try:
+        import matplotlib; matplotlib.rcParams["figure.dpi"] = 100 * F
+    except Exception: pass
+
+def _pads(v):
+    if isinstance(v, (int, float)): return [int(v)]
+    return [int(float(i)) for i in str(v).replace("{", " ").replace("}", " ").split()]
+
+def _rp(v, r):
+    p = [int(round(i * r)) for i in _pads(v)]
+    return p[0] if len(p) == 1 else tuple(p)
+
+def _refont(spec, r):
+    """글꼴 지정('가족 크기 [스타일..]')을 새 배율에 맞춘 픽셀 크기로 바꾼 튜플. (Tk는 이미 만든 글꼴의 크기를 scaling 변경으로 갱신하지 않는다)"""
+    try:
+        import tkinter as _tk
+        parts = _tk._default_root.tk.splitlist(spec) if _tk._default_root else str(spec).split()
+        if len(parts) < 2: return None
+        fam, size, styles = parts[0], int(float(parts[1])), list(parts[2:])
+        px = round(size * 96 / 72 * F) if size > 0 else -round(abs(size) * r)
+        return (fam, -abs(px) if px else -1, *styles)
     except Exception:
-        return False
+        return None
+
+def rescale_tree(w, r):
+    """이미 만들어진 위젯들의 여백/크기(px)를 r배로 바꾼다. (글꼴은 tk scaling 이 처리)"""
+    for c in w.winfo_children():
+        try:
+            m = c.winfo_manager()
+            if m in ("pack", "grid"):
+                info = c.pack_info() if m == "pack" else c.grid_info()
+                kw = {k: _rp(info[k], r) for k in ("padx", "pady", "ipadx", "ipady") if k in info and _pads(info[k]) != [0]}
+                if kw: _RAW[m](c, **kw)
+            elif m == "place":
+                info = c.place_info()
+                kw = {k: int(round(float(info[k]) * r)) for k in ("x", "y", "width", "height") if info.get(k) not in (None, "")}
+                if kw: _RAW["place"](c, **kw)
+        except Exception: pass
+        cls = c.winfo_class()
+        opts = ["padx", "pady", "wraplength"]
+        if cls in ("Frame", "Canvas", "Toplevel", "Labelframe"): opts += ["width", "height"]
+        elif cls == "Scrollbar": opts += ["width"]
+        for o in opts:
+            try:
+                v = int(float(str(c.cget(o))))
+                if v > 0: c.configure(**{o: int(round(v * r))})
+            except Exception: pass
+        try:
+            nf = _refont(c.cget("font"), r)
+            if nf: c.configure(font=nf)
+        except Exception: pass
+        if cls == "Canvas":
+            try:
+                for it in c.find_all():
+                    if c.type(it) == "text":
+                        nf = _refont(c.itemcget(it, "font"), r)
+                        if nf: c.itemconfigure(it, font=nf)
+            except Exception: pass
+        rescale_tree(c, r)

@@ -204,12 +204,46 @@ class BDOTerminalApp:
         except Exception: pass
 
     def check_monitor_change(self):
-        """다른 해상도의 모니터로 옮겨졌으면 그 모니터 기준 배율로 다시 시작"""
+        """다른 해상도의 모니터로 옮겨졌으면 그 모니터 기준으로 UI 배율과 창 크기를 즉시 조절"""
         try:
-            if self._max_geo or not dpi.needs_restart(self.root.winfo_x() + 80, self.root.winfo_y() + 20): return
-            self.save_win_state()
-            if dpi.relaunch(): self.root.destroy()
+            if self._max_geo or getattr(self, "_scaling", False): return
+            nf = dpi.needs_rescale(self.root.winfo_x() + 80, self.root.winfo_y() + 20)
+            if nf: self.apply_scale(nf)
         except Exception: pass
+
+    def apply_scale(self, nf):
+        self._scaling = True
+        try:
+            old = dpi.F; r = nf / old
+            for w in self.root.winfo_children():
+                if isinstance(w, tk.Toplevel): w.destroy()
+            x, y, cw, ch = self.root.winfo_x(), self.root.winfo_y(), self.root.winfo_width(), self.root.winfo_height()
+            dpi.set_scale(nf, self.root)
+            dpi.rescale_tree(self.root, r)
+            l, t, rr, b = dpi.work_rect(x + 80, y + 20)
+            W = max(S(1280), min(int(cw * r), rr - l)); H = max(S(760), min(int(ch * r), b - t))
+            nx = min(max(l, x), max(l, rr - W)); ny = min(max(t, y), max(t, b - H))
+            self.root.minsize(S(1280), S(760))
+            self.root.geometry(f"{W}x{H}+{nx}+{ny}")
+            try:
+                img = Image.open(core.asset("흑정령.webp")).resize((S(38), S(38)), Image.Resampling.LANCZOS)
+                self.images = {"bs_main": ImageTk.PhotoImage(img)}
+                if getattr(self, "_bs_icon_lbl", None): self._bs_icon_lbl.config(image=self.images["bs_main"])
+            except Exception: self.images = {}
+            self.root.update_idletasks()
+            try:
+                self.fig.dpi = 100 * nf
+                tw = self.canvas.get_tk_widget()
+                ev = type("E", (), {})(); ev.width = tw.winfo_width(); ev.height = tw.winfo_height()
+                self.canvas.resize(ev); self.draw_chart()
+            except Exception: pass
+            try: self.ticker_canvas.coords(self.ticker_text, self.ticker_x, int(self.ticker_canvas.winfo_height() / 2))
+            except Exception: pass
+            self.rebuild_list_keep()
+            self.root.after(120, lambda: self.apply_rounded_corners(self.root))
+            self.save_win_state()
+        finally:
+            self.root.after(400, lambda: setattr(self, "_scaling", False))
 
     def close_app(self):
         self.save_win_state()
@@ -570,7 +604,7 @@ class BDOTerminalApp:
         try:
             img = Image.open(core.asset("흑정령.webp")).resize((S(38), S(38)), Image.Resampling.LANCZOS)
             self.images['bs_main'] = ImageTk.PhotoImage(img)
-            tk.Label(self.bs_dialog_frame, image=self.images['bs_main'], bg=BDO_PANEL_BG).pack(side="left", padx=(0, 15))
+            self._bs_icon_lbl = tk.Label(self.bs_dialog_frame, image=self.images['bs_main'], bg=BDO_PANEL_BG); self._bs_icon_lbl.pack(side="left", padx=(0, 15))
         except:
             tk.Label(self.bs_dialog_frame, text="🔮", font=("Malgun Gothic", 28), bg=BDO_PANEL_BG, fg=BDO_PURPLE).pack(side="left")
 
@@ -757,10 +791,10 @@ class BDOTerminalApp:
         self.init_window_extras()
 
     def scroll_ticker(self):
-        self.ticker_x -= 1.5 
+        self.ticker_x -= 1.5 * dpi.F
         bb = self.ticker_canvas.bbox(self.ticker_text)
         if bb and bb[2] < 0: self.ticker_x = max(self.ticker_canvas.winfo_width(), 800)
-        self.ticker_canvas.coords(self.ticker_text, self.ticker_x, 14)
+        self.ticker_canvas.coords(self.ticker_text, self.ticker_x, max(14, int(self.ticker_canvas.winfo_height() / 2)))
         self.root.after(20, self.scroll_ticker)
 
     def format_price(self, *args):
