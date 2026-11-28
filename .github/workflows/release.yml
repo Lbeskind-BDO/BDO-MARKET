@@ -1,7 +1,8 @@
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version: { description: "버전 (예: 1.0.1)", required: true }
 jobs:
   build:
     runs-on: windows-latest
@@ -14,7 +15,7 @@ jobs:
       - run: choco install innosetup -y --no-progress
       - name: Set version from tag
         shell: pwsh
-        run: (Get-Content bdo_version.py) -replace 'VERSION = ".*"', ('VERSION = "' + ('${{ github.ref_name }}' -replace '^v','') + '"') | Set-Content bdo_version.py -Encoding UTF8
+        run: (Get-Content bdo_version.py) -replace 'VERSION = ".*"', ('VERSION = "' + '${{ inputs.version }}' + '"') | Set-Content bdo_version.py -Encoding UTF8
       - run: python build.py
       - name: Publish release
         shell: pwsh
@@ -22,4 +23,4 @@ jobs:
         run: |
           $setup = Get-ChildItem dist\BDOMarket-Setup-*.exe | Select -First 1
           $sha = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
-          gh release create "${{ github.ref_name }}" $setup.FullName "$($setup.FullName).sha256" --title "${{ github.ref_name }}" --notes "SHA256: $sha"
+          gh release create "v${{ inputs.version }}" $setup.FullName "$($setup.FullName).sha256" --target "${{ github.sha }}" --title "v${{ inputs.version }}" --notes "SHA256: $sha"
