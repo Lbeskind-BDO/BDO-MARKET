@@ -291,7 +291,7 @@ class BDOTerminalApp:
         self.title_bar.pack(side="top", fill="x")
 
         self.title_label = tk.Label(self.title_bar, text=" ◆ BDO 흑정령의 암시장", font=("Malgun Gothic", 12, "bold"), bg="#080808", fg=BDO_GOLD_LIGHT)
-        self.title_label.pack(side="left", pady=8, padx=10)
+        self.title_label.pack(side="left", pady=5, padx=10)
         
         self.api_frame = tk.Frame(self.title_bar, bg="#080808")
         self.api_frame.pack(side="left", fill="x", expand=True, padx=20)
@@ -310,30 +310,25 @@ class BDOTerminalApp:
             w.bind("<ButtonPress-1>", self.start_move)
             w.bind("<B1-Motion>", self.do_move)
 
-        self.ticker_canvas = tk.Canvas(self.main_container, height=35, bg="#000000", highlightthickness=0)
+        self.ticker_canvas = tk.Canvas(self.main_container, height=28, bg="#000000", highlightthickness=0)
         self.ticker_canvas.pack(side="bottom", fill="x", pady=0)
         self.ticker_text = self.ticker_canvas.create_text(1450, 18, text="📡 시세 불러오는 중...", fill="#ffcc00", font=("Malgun Gothic", 12, "bold"), anchor="w", tags="ticker")
         self.ticker_x = 1450
         self.scroll_ticker()
 
         self.top_panel = tk.Frame(self.main_container, bg=BDO_PANEL_BG, highlightbackground=BDO_BORDER, highlightthickness=2)
-        self.top_panel.pack(side="top", fill="both", padx=10, pady=(10, 5))
+        self.top_panel.pack(side="top", fill="both", padx=10, pady=(8, 4))
         
-        self.header_frame = tk.Frame(self.top_panel, bg="#11100f")
-        self.header_frame.pack(fill="x")
-        tk.Label(self.header_frame, text="◆ 흑정령의 속마음", font=("Malgun Gothic", 14, "bold"), bg="#11100f", fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=15, pady=5)
-        tk.Frame(self.top_panel, bg=BDO_BORDER, height=1).pack(fill="x")
-
         self.bs_dialog_frame = tk.Frame(self.top_panel, bg=BDO_PANEL_BG)
-        self.bs_dialog_frame.pack(fill="x", padx=10, pady=10)
+        self.bs_dialog_frame.pack(fill="x", padx=10, pady=6)
         try:
-            img = Image.open(core.asset("흑정령.webp")).resize((55, 55), Image.Resampling.LANCZOS)
+            img = Image.open(core.asset("흑정령.webp")).resize((38, 38), Image.Resampling.LANCZOS)
             self.images['bs_main'] = ImageTk.PhotoImage(img)
             tk.Label(self.bs_dialog_frame, image=self.images['bs_main'], bg=BDO_PANEL_BG).pack(side="left", padx=(0, 15))
         except:
             tk.Label(self.bs_dialog_frame, text="🔮", font=("Malgun Gothic", 28), bg=BDO_PANEL_BG, fg=BDO_PURPLE).pack(side="left")
 
-        self.bs_quote_label = tk.Label(self.bs_dialog_frame, text="히히! 파트너, 나만의 암시장에 온 걸 환영해!", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_PURPLE, justify="left", wraplength=700)
+        self.bs_quote_label = tk.Label(self.bs_dialog_frame, text="히히! 파트너, 나만의 암시장에 온 걸 환영해!", font=("Malgun Gothic", 12, "bold"), bg=BDO_PANEL_BG, fg=BDO_PURPLE, justify="left", wraplength=700)
         self.bs_quote_label.pack(side="left")
 
         self.analyze_btn = tk.Button(self.bs_dialog_frame, text=" ✦ 최신 연구소 소식 분석 ", font=("Malgun Gothic", 12, "bold"), bg="#000000", fg=BDO_GOLD_LIGHT, activebackground=BDO_BORDER, activeforeground="white", relief="flat", cursor="hand2", command=self.start_manual_analysis)
@@ -375,21 +370,20 @@ class BDOTerminalApp:
         self.chart_area = tk.Frame(self.bottom_frame, bg=BDO_BG)
         self.chart_area.pack(side="right", fill="both", expand=True)
 
-        self.info_panel = tk.Frame(self.chart_area, bg=BDO_PANEL_BG, highlightbackground=BDO_BORDER, highlightthickness=2)
-        self.info_panel.pack(side="top", fill="x", pady=(0, 10))
+        self.info_panel = tk.Frame(self.chart_area, bg=BDO_BG)
+        self.info_panel.pack(side="top", fill="x", pady=(0, 8))
         
-        def create_info_tab(parent, title):
-            frame = tk.Frame(parent, bg=BDO_PANEL_BG, padx=15, pady=10)
-            frame.pack(side="left", fill="both", expand=True)
-            tk.Label(frame, text=title, font=("Malgun Gothic", 11), bg=BDO_PANEL_BG, fg="#888888").pack(anchor="w")
-            value_lbl = tk.Label(frame, text="-", font=("Malgun Gothic", 15, "bold"), bg=BDO_PANEL_BG, fg="white")
-            value_lbl.pack(anchor="w", pady=(3, 0))
-            tk.Frame(parent, bg=BDO_BORDER, width=1).pack(side="left", fill="y")
+        def create_info_tab(parent, title, show=True):
+            frame = tk.Frame(parent, bg="#1a1714", padx=14, pady=8, highlightbackground=BDO_BORDER, highlightthickness=1)
+            if show: frame.pack(side="left", fill="both", expand=True, padx=(0, 8))
+            tk.Label(frame, text=title, font=("Malgun Gothic", 10), bg="#1a1714", fg="#8d8574").pack(anchor="w")
+            value_lbl = tk.Label(frame, text="-", font=("Malgun Gothic", 15, "bold"), bg="#1a1714", fg="white")
+            value_lbl.pack(anchor="w", pady=(2, 0))
             return value_lbl
 
         self.lbl_info_curr = create_info_tab(self.info_panel, "현재 가격")
         self.lbl_info_stock = create_info_tab(self.info_panel, "거래소 재고")
-        self.lbl_info_last = create_info_tab(self.info_panel, "최근 거래가")
+        self.lbl_info_last = create_info_tab(self.info_panel, "최근 거래가", show=False)
         self.lbl_info_week = create_info_tab(self.info_panel, "주간 변동(%)")
         self.lbl_info_month = create_info_tab(self.info_panel, "월간 변동(%)")
 
@@ -399,7 +393,7 @@ class BDOTerminalApp:
         self.chart_header = tk.Frame(self.chart_panel, bg=BDO_PANEL_BG)
         self.chart_header.pack(fill="x", padx=10, pady=8)
         
-        tk.Label(self.chart_header, text="◆ 120일 암시장 차트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
+        tk.Label(self.chart_header, text="◆ 암시장 차트", font=("Malgun Gothic", 13, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
         self.lbl_my_portfolio = tk.Label(self.chart_header, text="[보유 평단: 0 은화 | 수량: 0 개]", font=("Malgun Gothic", 11, "bold"), bg=BDO_PANEL_BG, fg=C_SALES)
         self.lbl_my_portfolio.pack(side="left", padx=15)
 
@@ -408,10 +402,26 @@ class BDOTerminalApp:
         self.hdr_actions = tk.Frame(self.chart_header, bg=P); self.hdr_actions.pack(side="right", before=self.chart_header.winfo_children()[0])
         def pill(parent, text, cmd, bg="#2a2520", fg=BDO_GOLD_LIGHT):
             l = tk.Label(parent, text=text, font=("Malgun Gothic", 10, "bold"), bg=bg, fg=fg, padx=12, pady=5, cursor="hand2"); l.pack(side="left", padx=(6, 0)); l.bind("<Button-1>", lambda e: cmd()); return l
+        self.chart_days = 120
+        _tabs = tk.Frame(self.hdr_actions, bg="#2a2520"); _tabs.pack(side="left", padx=(0, 6)); self._tab_lbls = {}
+        def set_days(d):
+            self.chart_days = d
+            for k, l in self._tab_lbls.items(): l.config(bg="#8c52ff" if k == d else "#2a2520", fg="white" if k == d else "#8d8574")
+            self.draw_chart()
+        for _d in (30, 60, 120):
+            _l = tk.Label(_tabs, text=f"{_d}일", font=("Malgun Gothic", 10, "bold"), padx=10, pady=5, cursor="hand2"); _l.pack(side="left"); _l.bind("<Button-1>", lambda e, d=_d: set_days(d)); self._tab_lbls[_d] = _l
+        set_days_init = lambda: [l.config(bg="#8c52ff" if k == 120 else "#2a2520", fg="white" if k == 120 else "#8d8574") for k, l in self._tab_lbls.items()]
+        set_days_init()
         pill(self.hdr_actions, "시장 순위", self.show_market_window)
         pill(self.hdr_actions, "거래내역", self.show_trade_log)
         # 컨트롤 카드 3개: 넓으면 가로 3칸, 좁으면 세로로 쌓임
-        card = tk.Frame(self.chart_panel, bg=P); card.pack(fill="x", padx=10, pady=(0, 8)); secs = []
+        _tg = tk.Label(self.chart_panel, text="▸  거래 도구 (밸류 · 매수/매도 · 가격 알림)", font=("Malgun Gothic", 10, "bold"), bg=P, fg="#8d8574", cursor="hand2", anchor="w")
+        _tg.pack(fill="x", padx=14, pady=(0, 6))
+        card = tk.Frame(self.chart_panel, bg=P); secs = []
+        def toggle_tools(e=None):
+            if card.winfo_manager(): card.pack_forget(); _tg.config(text="▸  거래 도구 (밸류 · 매수/매도 · 가격 알림)", fg="#8d8574")
+            else: card.pack(fill="x", padx=10, pady=(0, 8), after=_tg); _tg.config(text="▾  거래 도구 (밸류 · 매수/매도 · 가격 알림)", fg=BDO_GOLD_LIGHT)
+        _tg.bind("<Button-1>", toggle_tools)
         def sec(title):
             f = tk.Frame(card, bg=C2, highlightbackground=BDO_BORDER, highlightthickness=1)
             tk.Label(f, text=title, font=("Malgun Gothic", 9, "bold"), bg=C2, fg=MUTC).pack(anchor="w", padx=12, pady=(7, 0))
@@ -780,7 +790,8 @@ class BDOTerminalApp:
 
         n = len(h_price); x_dates = np.arange(1, n + 1)
         self.ax_price.plot(x_dates, h_price, color=C_PRICE, linewidth=2, marker='o', markersize=2)
-        y_min, y_max = h_price.min(), h_price.max()
+        lo = max(0, n - getattr(self, "chart_days", 120))
+        y_min, y_max = h_price[lo:].min(), h_price[lo:].max()
         if alert.get("price"): y_min, y_max = min(y_min, alert["price"]), max(y_max, alert["price"])
         if my_price: y_min, y_max = min(y_min, my_price), max(y_max, my_price)
         y_range = y_max - y_min if y_max > y_min else y_min * 0.1
@@ -795,9 +806,10 @@ class BDOTerminalApp:
         self.ax_sales.text(0.01, 0.85, "● 일 판매량 (수집 시작일부터 기록)", color="white", fontsize=10, transform=self.ax_sales.transAxes, fontweight="bold")
         self.ax_price.text(0.01, 0.85, "● 가격", color=C_PRICE, fontsize=10, transform=self.ax_price.transAxes, fontweight="bold")
 
-        step = max(1, n // 8); pos = list(range(1, n + 1, step))
+        step = max(1, (n - lo) // 8); pos = list(range(lo + 1, n + 1, step))
+        self.ax_stock.set_ylim(0, max(1, h_stock[lo:].max()) * 1.15); self.ax_sales.set_ylim(0, max(1, h_sales[lo:].max()) * 1.15)
         for ax in [self.ax_price, self.ax_stock, self.ax_sales]:
-            ax.set_xlim(0.5, max(2, n) + 0.5)
+            ax.set_xlim(lo + 0.5, max(2, n) + 0.5)
             ax.yaxis.set_major_formatter(ticker.FuncFormatter(self.num_formatter))
             ax.tick_params(colors=BDO_TEXT, labelsize=9)
             for sp in ax.spines.values(): sp.set_visible(False)
