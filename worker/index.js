@@ -13,6 +13,23 @@ async function hmac(key, msg) {
   return [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 const norm = c => { let x = String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); if (x.length === 11 && x.startsWith("BDO")) x = x.slice(3); return x; };
+// ---- 거래 기록 동기화 (초대코드 단위): 합계가 아니라 거래 한 건씩 저장 → 기기끼리 덮어쓰지 않음 ----
+let TR_READY = false;
+async function ensureTrades(env) {
+  if (TR_READY) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS trades(code TEXT NOT NULL, id TEXT NOT NULL, item INTEGER NOT NULL, ty TEXT NOT NULL, qty INTEGER NOT NULL, price INTEGER NOT NULL, t TEXT, profit INTEGER, ts INTEGER NOT NULL, PRIMARY KEY(code, id))").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_trades_ts ON trades(code, ts)").run();
+  TR_READY = true;
+}
+const TR_MAX = 20000;
+function cleanTrade(e) {
+  if (!e || typeof e !== "object") return null;
+  const id = String(e.id || ""), ty = String(e.ty || ""), item = Number(e.item), qty = Number(e.qty), price = Number(e.price);
+  if (!/^[A-Za-z0-9_-]{4,40}$/.test(id) || !["b", "s", "o"].includes(ty)) return null;
+  if (!Number.isInteger(item) || item <= 0 || !Number.isInteger(qty) || qty <= 0 || qty > 1e9 || !Number.isInteger(price) || price < 0 || price > 1e12) return null;
+  const t = String(e.t || "").slice(0, 25), pf = Number.isInteger(Number(e.profit)) && e.profit !== null && e.profit !== "" ? Number(e.profit) : null;
+  return { id, item, ty, qty, price, t, profit: pf };
+}
 const newCode = () => { const a = crypto.getRandomValues(new Uint8Array(8)); return [...a].map(x => ALPHA[x % ALPHA.length]).join(""); };
 const pretty = c => `BDO-${c.slice(0, 4)}-${c.slice(4, 8)}`;
 
@@ -113,6 +130,12 @@ export default {
         if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
         const CC = { "Cache-Control": "no-store" };
         const raw = async k => { const t = await env.MK.get(k); return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", ...CC } }) : J({ error: "no data yet" }, 404); };
+        if (path === "/data/trades") {
+          await ensureTrades(env);
+          const since = Math.max(0, Number(url.searchParams.get("since")) || 0);
+          const r = await env.DB.prepare("SELECT id,item,ty,qty,price,t,profit,ts FROM trades WHERE code=?1 AND ts>=?2 ORDER BY ts LIMIT 5000").bind(norm(req.headers.get("X-Code")), since).all();
+          return J({ events: r.results || [], ts: Date.now() });
+        }
         if (path === "/data/watch") { const r = await env.DB.prepare("SELECT ids,ts FROM watch WHERE code=?").bind(norm(req.headers.get("X-Code"))).first(); return J({ ids: r ? JSON.parse(r.ids) : [], ts: r ? r.ts : 0 }); }
         if (path === "/data/latest") return raw("latest");
         if (path === "/data/rank") return raw("rank");
@@ -175,6 +198,17 @@ export default {
       const used = (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE code=?").bind(c).first()).n;
       try { await ensureBatch(env); } catch {}
       return J({ token: await hmac(env.SIGN_KEY, c + "." + device), used, max: d.max });
+    }
+    if (path === "/trades") {
+      if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
+      await ensureTrades(env);
+      const code = norm(req.headers.get("X-Code")), ev = (Array.isArray(b.events) ? b.events : []).slice(0, 500).map(cleanTrade).filter(Boolean);
+      if (!ev.length) return J({ ok: true, n: 0 });
+      const cnt = (await env.DB.prepare("SELECT COUNT(*) n FROM trades WHERE code=?").bind(code).first()).n;
+      if (cnt + ev.length > TR_MAX) return J({ error: "거래 기록 저장 한도를 넘었습니다." }, 413);
+      const now = Date.now();
+      await env.DB.batch(ev.map(e => env.DB.prepare("INSERT OR IGNORE INTO trades(code,id,item,ty,qty,price,t,profit,ts) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)").bind(code, e.id, e.item, e.ty, e.qty, e.price, e.t, e.profit, now)));
+      return J({ ok: true, n: ev.length, ts: now });
     }
     if (path === "/watch") {     // 관심종목 동기화: 초대코드 단위로 저장(앱·웹앱 공유)
       if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
