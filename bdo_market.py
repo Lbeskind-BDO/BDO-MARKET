@@ -28,8 +28,42 @@ def conn():
     c.executescript(SCHEMA)
     return c
 
+def _srv(path, timeout=60):
+    """서버(Worker) 데이터 API. 초대코드/기기 인증 헤더 필요."""
+    import bdo_license as lic, bdo_version as ver
+    base = (core.load_cfg().get("api_base") or ver.API_BASE).rstrip("/")
+    return core.http_json(base + path, timeout=timeout, tries=2, headers=lic.headers())
+
+_SRV_TS = [None]
 def fetch_bulk():
-    return core.http_json(f"{core.API}/v2/kr/market?lang=kr", timeout=90, tries=2)
+    """서버가 1시간마다 모아 둔 전체 시세를 받는다. 서버 장애 시에만 거래소(Arsha)를 직접 호출."""
+    try:
+        j = _srv("/data/latest", 90)
+        _SRV_TS[0] = j.get("ts")
+        return [{"id": r[0], "name": r[1], "mainCategory": r[2], "subCategory": r[3], "currentStock": r[4], "basePrice": r[5], "totalTrades": r[6]} for r in j["rows"]]
+    except Exception as e:
+        core.log(f"서버 데이터 실패, 직접 수집: {e}"); _SRV_TS[0] = None
+        return core.http_json(f"{core.API}/v2/kr/market?lang=kr", timeout=90, tries=2)
+
+def sync_days(limit=15):
+    """서버가 보관 중인 지난 일별 스냅샷 중 이 PC에 없는 것을 내려받는다(순위 계산용)."""
+    try: days = _srv("/data/days")
+    except Exception as e: core.log(f"일별 목록 실패: {e}"); return 0
+    today = date.today().isoformat(); c = conn(); n = 0
+    try:
+        have = {r[0] for r in c.execute("SELECT k FROM meta WHERE k LIKE 'sync_%'")}
+        todo = [d for d in sorted(days, reverse=True) if d < today and "sync_" + d not in have][:limit]
+        for d in todo:
+            try: b = _srv("/data/day?d=" + d)
+            except Exception: continue
+            with c:
+                c.executemany("INSERT OR IGNORE INTO snap VALUES(?,?,?,?,?)", [(d, r[0], r[1], r[2], r[3]) for r in b.get("rows", [])])
+                if b.get("ts"): c.execute("INSERT OR IGNORE INTO runs VALUES(?,?)", (d, b["ts"] / 1000))
+                c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", ("sync_" + d, "1"))
+            n += 1
+    finally: c.close()
+    if n: core.log(f"서버 일별 스냅샷 {n}일 동기화")
+    return n
 
 # ------------------------------------------------------------------ 수집
 def snapshot(extra_ids=()):
@@ -50,11 +84,13 @@ def snapshot(extra_ids=()):
                              ON CONFLICT(id) DO UPDATE SET name=excluded.name, main_cat=excluded.main_cat,
                              sub_cat=excluded.sub_cat, active=excluded.active, trades=excluded.trades""", items)
             c.executemany("INSERT OR REPLACE INTO snap VALUES(?,?,?,?,?)", snaps)
-            c.execute("INSERT OR REPLACE INTO runs VALUES(?,?)", (today, time.time()))
+            c.execute("INSERT OR REPLACE INTO runs VALUES(?,?)", (today, (_SRV_TS[0] / 1000) if _SRV_TS[0] else time.time()))
             c.execute("DELETE FROM snap WHERE day<?", (cutoff,)); c.execute("DELETE FROM runs WHERE day<?", (cutoff,))
             c.execute("INSERT OR REPLACE INTO meta VALUES('last_snapshot',?)", (datetime.now().isoformat(timespec="seconds"),))
     finally: c.close()
     core.log(f"시장 스냅샷 저장 {len(snaps)}/{len(rows)}품목")
+    try: sync_days()
+    except Exception as e: core.log(f"일별 동기화 오류: {e}")
     return len(rows), len(snaps)
 
 def prefill(limit=250, workers=4):

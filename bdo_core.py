@@ -196,7 +196,12 @@ def fetch_item(item_id):
 
 def fetch_history(item_id):
     """[(YYYY-MM-DD, price)] 오름차순. 신형 {history:{ms:price}} / 구형 리스트 모두 대응"""
-    d = http_json(f"{API}/v2/kr/history?id={item_id}")
+    try:
+        import bdo_license as lic, bdo_version as ver
+        base = (load_cfg().get("api_base") or ver.API_BASE).rstrip("/")
+        d = http_json(f"{base}/data/history?id={item_id}", headers=lic.headers())
+    except Exception:
+        d = http_json(f"{API}/v2/kr/history?id={item_id}")
     if isinstance(d, list) and d and isinstance(d[0], dict) and "history" in d[0]: d = d[0]
     h = d.get("history", d) if isinstance(d, dict) else {}
     out = []

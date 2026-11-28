@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>BDO 암시장 · 초대 관리</title>
+<style>
+*{box-sizing:border-box}body{background:#17161a;color:#d9d2c2;font-family:'Malgun Gothic',system-ui,sans-serif;max-width:980px;margin:0 auto;padding:14px}
+h2{color:#bba46d;margin:6px 0 10px}input,button,select{background:#2a2730;color:#d9d2c2;border:1px solid #4a4254;border-radius:6px;padding:7px 10px;font:inherit}button{cursor:pointer}button:hover{border-color:#bba46d}
+button.p{background:#5c4f3c;color:#f1dfa8;font-weight:700}.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.card{background:#211f26;border-radius:8px;padding:10px 12px}
+.card b{display:block;font-size:24px;color:#f1dfa8}.mut{color:#9d9484;font-size:12px}.bar{height:8px;background:#2a2730;border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:#bba46d}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #2a2730;text-align:left}th{color:#9d9484;font-weight:600;position:sticky;top:0;background:#17161a}
+.rev{opacity:.45}code{font-size:13px;letter-spacing:.5px}.tag{font-size:11px;padding:2px 7px;border-radius:9px;background:#2a2730}.ok{color:#8fd19e}.use{color:#f1dfa8}.bad{color:#e08a8a}
+.tw{max-height:62vh;overflow:auto}.tw::-webkit-scrollbar{width:6px;height:6px}.tw::-webkit-scrollbar-thumb{background:#4a4254;border-radius:3px}
+</style>
+<h2>BDO 암시장 · 초대 관리</h2>
+<div class="row"><input id="k" type="password" placeholder="관리자 토큰" style="flex:1;min-width:200px"><button class="p" onclick="save()">확인</button></div>
+<div id="msg" class="mut"></div>
+<div id="dash" style="display:none">
+<div class="cards" id="cards"></div>
+<div class="row"><b>배치</b><span id="batches" class="mut"></span></div>
+<div class="row"><span class="mut">100명이 모두 가입하면 다음 100개 코드가 자동으로 생성됩니다.</span><button onclick="mkBatch()">지금 새 배치 만들기</button><button onclick="collect()">시장 수집 지금 실행</button></div>
+<div class="row"><select id="f"><option value="free">미사용만</option><option value="all">전체</option><option value="used">사용 중</option><option value="rev">폐기됨</option></select><select id="bsel"></select><input id="q" placeholder="코드/메모 검색" style="flex:1;min-width:140px"><button onclick="copyFree()">보이는 코드 복사</button></div>
+<div class="tw"><table><thead><tr><th>코드</th><th>배치</th><th>상태</th><th>메모</th><th>기기</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+</div>
+<script>
+var $=function(i){return document.getElementById(i)},DATA=null;$('k').value=localStorage.getItem('adm')||'';
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+async function api(p,b){var r=await fetch(p,{method:'POST',headers:{'Authorization':'Bearer '+$('k').value,'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+ if(r.status==401)throw new Error('관리자 토큰이 올바르지 않습니다');var j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function save(){localStorage.setItem('adm',$('k').value);load()}
+async function load(){try{DATA=await api('/admin/list');$('msg').textContent='';$('dash').style.display='';render()}catch(e){$('msg').textContent=e.message}}
+function ago(t){if(!t)return'없음';var m=Math.round((Date.now()-t)/60000);return m<90?m+'분 전':Math.round(m/60)+'시간 전'}
+function render(){var s=DATA.stats,all=DATA.codes,pool=all.filter(function(c){return c.batch>0}),tot=pool.length;
+ $('cards').innerHTML=card('잔여 코드',s.remaining,'미사용·유효 (자동 배치 기준)',tot?100-Math.round(s.remaining*100/tot):0)+card('가입된 코드',s.claimed+' / '+tot,'기기 등록된 코드',tot?Math.round(s.claimed*100/tot):0)
+  +card('활성 기기',all.reduce(function(a,c){return a+c.used},0),'전체 코드 합계')+card('시장 데이터',ago(s.market_ts),'보관 '+s.market_days+'일'+(s.err?' · 오류: '+esc(s.err):''));
+ $('batches').innerHTML=s.batches.map(function(b){return '#'+b.batch+' '+b.claimed+'/'+b.total+' (잔여 '+b.remaining+')'}).join(' · ')||'없음';
+ var cur=$('bsel').value;$('bsel').innerHTML='<option value="">모든 배치</option><option value="0">개별 발급</option>'+s.batches.map(function(b){return '<option value="'+b.batch+'">배치 '+b.batch+'</option>'}).join('');$('bsel').value=cur;rows()}
+function card(t,v,sub,pct){return '<div class="card"><span class="mut">'+t+'</span><b>'+esc(v)+'</b><span class="mut">'+sub+'</span>'+(pct!=null?'<div class="bar"><i style="width:'+pct+'%"></i></div>':'')+'</div>'}
+function vis(){var f=$('f').value,b=$('bsel').value,q=$('q').value.trim().toUpperCase();
+ return DATA.codes.filter(function(c){if(b!==''&&String(c.batch)!==b)return false;if(f=='free'&&(c.used||c.revoked))return false;if(f=='used'&&!c.used)return false;if(f=='rev'&&!c.revoked)return false;
+  return !q||c.code.indexOf(q)>=0||(c.note||'').toUpperCase().indexOf(q)>=0})}
+function rows(){$('tb').innerHTML=vis().slice(0,400).map(function(c){var st=c.revoked?'<span class="tag bad">폐기</span>':c.used?'<span class="tag use">사용 '+c.used+'/'+c.max+'</span>':'<span class="tag ok">미사용</span>';
+ return '<tr class="'+(c.revoked?'rev':'')+'"><td><code>'+c.code+'</code></td><td>'+(c.batch||'-')+'</td><td>'+st+'</td><td><input value="'+esc(c.note||'')+'" onchange="note(\''+c.code+'\',this.value)" style="width:110px;padding:3px 6px"></td><td class="mut">'+esc(c.devices.join(', '))+'</td><td><button onclick="act(\'/admin/revoke\',\''+c.code+'\','+(c.revoked?1:0)+')">'+(c.revoked?'복구':'폐기')+'</button> <button onclick="act(\'/admin/reset\',\''+c.code+'\')">기기 초기화</button></td></tr>'}).join('')}
+['f','bsel'].forEach(function(i){$(i).onchange=rows});$('q').oninput=rows;
+async function act(p,c,undo){if(p=='/admin/reset'&&!confirm(c+' 의 등록된 기기를 모두 해제할까요?'))return;await api(p,{code:c,undo:!!undo});load()}
+async function note(c,v){await api('/admin/note',{code:c,note:v})}
+async function mkBatch(){if(!confirm('새 배치(100개)를 지금 만들까요?'))return;await api('/admin/batch',{size:100});load()}
+async function collect(){$('msg').textContent='수집 중...';try{var r=await api('/admin/collect');$('msg').textContent='수집 완료: '+r.items+'품목 / 활성 '+r.active}catch(e){$('msg').textContent='수집 실패: '+e.message}load()}
+function copyFree(){var t=vis().map(function(c){return c.code}).join('\n');navigator.clipboard.writeText(t).then(function(){$('msg').textContent=t.split('\n').length+'개 복사됨'})}
+if($('k').value)load();
+</script>

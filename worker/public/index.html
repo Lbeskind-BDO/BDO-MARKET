@@ -1,0 +1,69 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#17161a">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><title>BDO 흑정령의 암시장</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%}body{background:#17161a;color:#d9d2c2;font-family:'Malgun Gothic',system-ui,sans-serif;display:flex;flex-direction:column}
+*{scrollbar-width:thin;scrollbar-color:#4a4254 transparent}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#4a4254;border-radius:3px}
+header{padding:10px 12px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #2a2730}header b{color:#bba46d;font-size:17px;flex:1}
+button,input,select{background:#2a2730;color:#d9d2c2;border:1px solid #4a4254;border-radius:8px;padding:8px 11px;font:inherit}button:active{background:#3a3542}.p{background:#5c4f3c;color:#f1dfa8;font-weight:700;border-color:#bba46d}
+#tabs{display:flex;gap:6px;padding:8px 10px;overflow-x:auto;flex:none}#tabs button{white-space:nowrap;padding:6px 12px;border-radius:16px}#tabs button.on{background:#5c4f3c;color:#f1dfa8;border-color:#bba46d}
+#bar{display:flex;gap:6px;padding:0 10px 8px;flex:none}#bar input{flex:1;min-width:0}
+#list{flex:1;overflow-y:auto;padding:0 10px 14px}.r{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 4px;border-bottom:1px solid #26232b}
+.r .n{font-weight:600}.r .m{color:#9d9484;font-size:12px}.r .pr{text-align:right;font-variant-numeric:tabular-nums}.up{color:#ef7a7a}.dn{color:#7aa8ef}
+#gate,#detail{position:fixed;inset:0;background:#17161a;display:none;flex-direction:column;padding:16px;overflow-y:auto;z-index:5}#gate{justify-content:center;align-items:stretch;max-width:420px;margin:auto}
+#upd{display:none;background:#5c4f3c;color:#f1dfa8;padding:8px 12px;align-items:center;gap:8px}#upd span{flex:1}
+canvas{width:100%;height:220px;background:#1e1c22;border-radius:10px}.mut{color:#9d9484;font-size:13px}.err{color:#e08a8a;min-height:20px}
+</style></head><body>
+<div id="upd"><span>🔄 새 버전이 있습니다</span><button class="p" onclick="location.reload()">새로고침</button></div>
+<header><b>흑정령의 암시장</b><span id="ts" class="mut"></span><button onclick="logout()" title="기기 인증 해제">⎋</button></header>
+<div id="tabs"></div>
+<div id="bar"><select id="cat"></select><input id="q" placeholder="아이템 검색" enterkeyhint="search"></div>
+<div id="list"></div>
+<div id="gate"><h2 style="color:#bba46d">초대코드 입력</h2><p class="mut">받으신 초대코드(BDO-XXXX-XXXX)를 입력해 주세요. 기기당 한 번만 등록됩니다.</p>
+<input id="code" placeholder="BDO-XXXX-XXXX" autocapitalize="characters" autocomplete="off" style="font-size:18px;letter-spacing:1px;margin:8px 0"><button class="p" onclick="activate()">시작하기</button><div id="gerr" class="err"></div></div>
+<div id="detail"><div style="display:flex;gap:8px;align-items:center"><button onclick="closeD()">← 뒤로</button><b id="dn" style="flex:1"></b><button id="dstar" onclick="toggleStar()">☆</button></div>
+<div id="dinfo" style="margin:12px 0"></div><canvas id="cv"></canvas><div id="dmsg" class="mut" style="margin-top:8px"></div></div>
+<script>
+var $=function(i){return document.getElementById(i)},LS=localStorage,CATS={1:'주무기',5:'보조무기',10:'각성무기',15:'방어구',20:'장신구',25:'재료',30:'강화 재료',35:'소비',40:'생활도구',45:'연금석',50:'마력결정',55:'외형·기타',60:'염색약',65:'탈것 용품',70:'선박',75:'마차',80:'가구·장식',85:'광명석'};
+var TABS=[['up1','급등 24h'],['dn1','급락 24h'],['up7','급등 7일'],['dn7','급락 7일'],['value','거래대금'],['volume','거래량'],['mine','★ 관심'],['search','검색']];
+var AUTH=null,RANK=null,LATEST=null,tab='up1',cur=null,watch=[];
+try{AUTH=JSON.parse(LS.getItem('bdo_auth')||'null');watch=JSON.parse(LS.getItem('bdo_watch')||'[]')}catch(e){}
+function dev(){var d=LS.getItem('bdo_dev');if(!d){d=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()).replace(/-/g,'');LS.setItem('bdo_dev',d)}return d}
+function hd(){return{'X-Code':AUTH.code,'X-Device':AUTH.device,'X-Token':AUTH.token}}
+async function get(p){var r=await fetch(p,{headers:hd()});if(r.status==401||r.status==403){logout(true);throw new Error('인증 만료')}if(!r.ok)throw new Error('데이터 없음 ('+r.status+')');return r.json()}
+async function activate(){var c=$('code').value;$('gerr').textContent='';try{var r=await fetch('/activate',{method:'POST',body:JSON.stringify({code:c,device:dev(),name:/iPhone|iPad/.test(navigator.userAgent)?'웹앱(iOS)':/Android/.test(navigator.userAgent)?'웹앱(Android)':'웹앱(PC)'})});var j=await r.json();if(!r.ok)throw new Error(j.error);
+ AUTH={code:c,device:dev(),token:j.token};LS.setItem('bdo_auth',JSON.stringify(AUTH));start()}catch(e){$('gerr').textContent=e.message}}
+function logout(silent){if(!silent&&!confirm('이 기기의 인증을 해제할까요?'))return;LS.removeItem('bdo_auth');AUTH=null;$('gate').style.display='flex'}
+function fmt(n){return n==null?'-':Math.round(n).toLocaleString('ko-KR')}
+function pct(v){return v==null?'<span class="mut">-</span>':'<span class="'+(v>0?'up':v<0?'dn':'')+'">'+(v>0?'+':'')+v.toFixed(1)+'%</span>'}
+function money(v){return v==null?'-':v>=1e8?(v/1e8).toFixed(1)+'억':v>=1e4?Math.round(v/1e4)+'만':fmt(v)}
+function drawTabs(){$('tabs').innerHTML=TABS.map(function(t){return '<button class="'+(t[0]==tab?'on':'')+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>'}).join('')}
+function setTab(t){tab=t;drawTabs();render()}
+$('cat').innerHTML='<option value="">전체 분류</option>'+Object.keys(CATS).map(function(k){return '<option value="'+k+'">'+CATS[k]+'</option>'}).join('');
+$('cat').onchange=render;$('q').oninput=function(){if($('q').value&&tab!='search'){tab='search';drawTabs()}render()};
+async function loadLatest(){if(!LATEST){var j=await get('/data/latest');LATEST={ts:j.ts,map:{}};j.rows.forEach(function(r){LATEST.map[r[0]]={i:r[0],n:r[1],c:r[2],s:r[4],p:r[5]}})}return LATEST}
+async function render(){var L=$('list');if(!AUTH)return;
+ try{if(!RANK){RANK=await get('/data/rank');$('ts').textContent=new Date(RANK.ts).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+ var cat=$('cat').value,rows;
+ if(tab=='mine'){var lt=await loadLatest(),rk={};['up1'].forEach(function(k){RANK.kinds[k].forEach(function(r){rk[r.i]=r})});rows=watch.map(function(id){return rk[id]||(lt.map[id]?{i:id,n:lt.map[id].n,c:lt.map[id].c,p:lt.map[id].p,s:lt.map[id].s,a:null,b:null}:null)}).filter(Boolean)}
+ else if(tab=='search'){var q=$('q').value.trim();if(!q){L.innerHTML='<p class="mut" style="padding:14px">아이템 이름을 입력해 주세요.</p>';return}var lt=await loadLatest();rows=Object.values(lt.map).filter(function(r){return r.n.indexOf(q)>=0}).sort(function(a,b){return (b.s>0)-(a.s>0)||b.p-a.p}).slice(0,80)}
+ else rows=RANK.kinds[tab];
+ if(cat)rows=rows.filter(function(r){return String(r.c)==cat});
+ var big=tab=='value'||tab=='volume';
+ L.innerHTML=rows.slice(0,200).map(function(r){return '<div class="r" onclick="openD('+r.i+')"><div class="n">'+(watch.indexOf(r.i)>=0?'★ ':'')+r.n+'</div><div class="pr">'+fmt(r.p)+'</div><div class="m">'+(CATS[r.c]||'')+' · 재고 '+fmt(r.s)+'</div><div class="pr m">'+(big?(tab=='value'?money(r.w):fmt(r.v)+'개/일'):'24h '+pct(r.a)+' · 7일 '+pct(r.b))+'</div></div>'}).join('')||'<p class="mut" style="padding:14px">표시할 항목이 없습니다.</p>'}
+ catch(e){L.innerHTML='<p class="err" style="padding:14px">'+e.message+'</p>'}}
+async function openD(id){cur=id;$('detail').style.display='flex';var lt=await loadLatest().catch(function(){return null}),r=lt&&lt.map[id];$('dn').textContent=r?r.n:'#'+id;
+ $('dinfo').innerHTML=r?'<div style="font-size:24px;font-weight:700">'+fmt(r.p)+' <span class="mut" style="font-size:14px">은화</span></div><div class="mut">'+(CATS[r.c]||'')+' · 재고 '+fmt(r.s)+'</div>':'';star();$('dmsg').textContent='차트 불러오는 중...';
+ try{var j=await get('/data/history?id='+id);var h=j.history||(j[0]&&j[0].history)||{};var pts=Object.keys(h).map(function(k){return[+k,+h[k]]}).filter(function(p){return p[1]>0}).sort(function(a,b){return a[0]-b[0]}).slice(-90);$('dmsg').textContent=pts.length?'최근 '+pts.length+'일 가격':'기록 없음';chart(pts)}catch(e){$('dmsg').textContent=e.message}}
+function closeD(){$('detail').style.display='none'}
+function star(){$('dstar').textContent=watch.indexOf(cur)>=0?'★':'☆'}
+function toggleStar(){var i=watch.indexOf(cur);if(i>=0)watch.splice(i,1);else watch.push(cur);LS.setItem('bdo_watch',JSON.stringify(watch));star();if(tab=='mine')render()}
+function chart(p){var c=$('cv'),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;var x=c.getContext('2d');x.scale(d,d);x.clearRect(0,0,w,h);if(p.length<2)return;
+ var mn=Math.min.apply(0,p.map(function(a){return a[1]})),mx=Math.max.apply(0,p.map(function(a){return a[1]})),pad=28,rg=(mx-mn)||1;
+ x.strokeStyle='#bba46d';x.lineWidth=2;x.beginPath();p.forEach(function(a,i){var X=pad+i*(w-pad-8)/(p.length-1),Y=h-18-(a[1]-mn)/rg*(h-36);i?x.lineTo(X,Y):x.moveTo(X,Y)});x.stroke();
+ x.fillStyle='#9d9484';x.font='11px sans-serif';x.fillText(money(mx),4,14);x.fillText(money(mn),4,h-6)}
+async function checkVer(){try{var j=await(await fetch('/version.json',{cache:'no-store'})).json();if(!window._b)window._b=j.b;else if(j.b!==window._b)$('upd').style.display='flex'}catch(e){}}
+function start(){$('gate').style.display='none';drawTabs();RANK=null;LATEST=null;render()}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+setInterval(checkVer,300000);document.addEventListener('visibilitychange',function(){if(!document.hidden){checkVer();if(AUTH){RANK=null;LATEST=null;render()}}});checkVer();
+if(AUTH)start();else{drawTabs();$('gate').style.display='flex'}
+</script></body></html>

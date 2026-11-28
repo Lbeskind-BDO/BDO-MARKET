@@ -2,6 +2,19 @@ name = "bdo-market-ai"
 main = "index.js"
 compatibility_date = "2025-01-01"
 
+[triggers]
+crons = ["7 * * * *"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
 [[kv_namespaces]]
-binding = "INV"
+binding = "MK"
 id = "89ec1e8257ea466f92623b41992a632c"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bdo-market"
+database_id = "e2cd8115-227b-4f90-812a-aac4c7ce3419"
