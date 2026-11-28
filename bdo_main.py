@@ -349,10 +349,13 @@ class BDOTerminalApp:
         self.list_panel = tk.Frame(self.bottom_frame, bg=BDO_PANEL_BG, width=330, highlightbackground=BDO_BORDER, highlightthickness=2)
         self.list_panel.pack(side="left", fill="y", padx=(0, 10))
         self.list_panel.pack_propagate(False) 
-        _lh = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _lh.pack(fill="x", padx=15, pady=8)
-        tk.Label(_lh, text="◆ 감시 종목 리스트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
-        _ab = tk.Label(_lh, text="＋ 추가", font=("Malgun Gothic", 10, "bold"), bg="#8c52ff", fg="white", padx=10, pady=3, cursor="hand2"); _ab.pack(side="right")
-        _ab.bind("<Button-1>", lambda e: self.show_market_window("browse"))
+        tk.Label(self.list_panel, text="◆ 감시 종목 리스트", font=("Malgun Gothic", 14, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=15, pady=(8, 6))
+        _ab = tk.Frame(self.list_panel, bg="#8c52ff", cursor="hand2"); _ab.pack(fill="x", padx=12, pady=(0, 8))
+        _t1 = tk.Label(_ab, text="＋  관심종목 추가하기", font=("Malgun Gothic", 12, "bold"), bg="#8c52ff", fg="white", cursor="hand2"); _t1.pack(pady=(9, 0))
+        _t2 = tk.Label(_ab, text="검색하거나 골라서 담아보세요", font=("Malgun Gothic", 9), bg="#8c52ff", fg="#e6d9ff", cursor="hand2"); _t2.pack(pady=(0, 9))
+        for _w in (_ab, _t1, _t2):
+            _w.bind("<Button-1>", lambda e: self.show_market_window("browse"))
+            _w.bind("<Enter>", lambda e: [x.config(bg="#a070ff") for x in (_ab, _t1, _t2)]); _w.bind("<Leave>", lambda e: [x.config(bg="#8c52ff") for x in (_ab, _t1, _t2)])
         tk.Frame(self.list_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
 
         _lw = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _lw.pack(fill="both", expand=True)
@@ -400,40 +403,51 @@ class BDOTerminalApp:
         self.lbl_my_portfolio = tk.Label(self.chart_header, text="[보유 평단: 0 은화 | 수량: 0 개]", font=("Malgun Gothic", 11, "bold"), bg=BDO_PANEL_BG, fg=C_SALES)
         self.lbl_my_portfolio.pack(side="left", padx=15)
 
-        P = BDO_PANEL_BG
-        def grp(parent):
-            g = tk.Frame(parent, bg=P); parent.add(g); return g
-        # 거래/밸류 컨트롤: 폭이 좁으면 자동으로 다음 줄로 넘어간다
-        self.pf_frame = FlowFrame(self.chart_panel, bg=P); self.pf_frame.pack(fill="x", padx=10, pady=(0, 2))
-        g = grp(self.pf_frame)
-        tk.Checkbutton(g, text="밸류", variable=self.vp_var, bg=P, fg=BDO_TEXT, selectcolor="#11100f", activebackground=P, activeforeground="white", font=("Malgun Gothic", 10)).pack(side="left", padx=(0, 5))
-        tk.Label(g, text="명성:", font=("Malgun Gothic", 10), bg=P, fg=BDO_TEXT).pack(side="left")
-        self.fame_combo = ttk.Combobox(g, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=10, style="Dark.TCombobox", font=("Malgun Gothic", 10))
-        self.fame_combo.pack(side="left", padx=(0, 10))
-        g = grp(self.pf_frame)
-        tk.Label(g, text="매수가:", font=("Malgun Gothic", 11), bg=P, fg=BDO_TEXT).pack(side="left")
-        self.entry_price = tk.Entry(g, textvariable=self.price_var, width=10, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 11, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
-        self.entry_price.pack(side="left", padx=3)
-        tk.Label(g, text="수량:", font=("Malgun Gothic", 11), bg=P, fg=BDO_TEXT).pack(side="left", padx=(5, 0))
-        self.entry_qty = tk.Entry(g, textvariable=self.qty_var, width=5, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 11, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
-        self.entry_qty.pack(side="left", padx=3)
-        g = grp(self.pf_frame)
-        tk.Button(g, text="매수", font=("Malgun Gothic", 10, "bold"), bg="#3a3126", fg="white", relief="flat", cursor="hand2", command=self.apply_purchase).pack(side="left", padx=(5, 2))
-        tk.Button(g, text="매도", font=("Malgun Gothic", 10, "bold"), bg="#5c2e2e", fg="white", relief="flat", cursor="hand2", command=self.show_sell_confirm_dialog).pack(side="left", padx=(2, 0))
-
-        self.tool_row = FlowFrame(self.chart_panel, bg=P); self.tool_row.pack(fill="x", padx=10, pady=(0, 6))
-        g = grp(self.tool_row)
-        self.lbl_alert = tk.Label(g, text="🔔 알림 없음", font=("Malgun Gothic", 10, "bold"), bg=P, fg="#666666"); self.lbl_alert.pack(side="left")
-        tk.Label(g, text="  가격이", font=("Malgun Gothic", 10), bg=P, fg=BDO_TEXT).pack(side="left")
+        P = BDO_PANEL_BG; C2 = "#1a1714"; MUTC = "#8d8574"
+        # 헤더 오른쪽: 시장 순위 / 거래내역 (+ 새 버전 알림)
+        self.hdr_actions = tk.Frame(self.chart_header, bg=P); self.hdr_actions.pack(side="right", before=self.chart_header.winfo_children()[0])
+        def pill(parent, text, cmd, bg="#2a2520", fg=BDO_GOLD_LIGHT):
+            l = tk.Label(parent, text=text, font=("Malgun Gothic", 10, "bold"), bg=bg, fg=fg, padx=12, pady=5, cursor="hand2"); l.pack(side="left", padx=(6, 0)); l.bind("<Button-1>", lambda e: cmd()); return l
+        pill(self.hdr_actions, "시장 순위", self.show_market_window)
+        pill(self.hdr_actions, "거래내역", self.show_trade_log)
+        # 컨트롤 카드 3개: 넓으면 가로 3칸, 좁으면 세로로 쌓임
+        card = tk.Frame(self.chart_panel, bg=P); card.pack(fill="x", padx=10, pady=(0, 8)); secs = []
+        def sec(title):
+            f = tk.Frame(card, bg=C2, highlightbackground=BDO_BORDER, highlightthickness=1)
+            tk.Label(f, text=title, font=("Malgun Gothic", 9, "bold"), bg=C2, fg=MUTC).pack(anchor="w", padx=12, pady=(7, 0))
+            r = tk.Frame(f, bg=C2); r.pack(fill="x", padx=12, pady=(3, 9)); secs.append(f); return r
+        def relayout(e=None):
+            W = card.winfo_width()
+            if W < 50: return
+            n = 3 if W >= 1250 else 2 if W >= 820 else 1
+            for f in secs: f.grid_forget()
+            for i, f in enumerate(secs):
+                rr_, cc = i // n, i % n
+                f.grid(row=rr_, column=cc, columnspan=2 if (n == 2 and i == 2) else 1, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
+            for c in range(3): card.grid_columnconfigure(c, weight=1 if c < n else 0, uniform="cc" if n == 3 else "")
+        card.bind("<Configure>", relayout)
+        def ent(parent, var, w, font=11):
+            e = tk.Entry(parent, textvariable=var, width=w, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
+            return e
+        def btn(parent, text, cmd, bg, fg="white"):
+            l = tk.Label(parent, text=text, font=("Malgun Gothic", 10, "bold"), bg=bg, fg=fg, padx=14, pady=4, cursor="hand2"); l.bind("<Button-1>", lambda e: cmd()); return l
+        r = sec("밸류 패키지")
+        tk.Checkbutton(r, text="적용", variable=self.vp_var, bg=C2, fg=BDO_TEXT, selectcolor="#11100f", activebackground=C2, activeforeground="white", font=("Malgun Gothic", 10)).pack(side="left", padx=(0, 8))
+        tk.Label(r, text="명성", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left", padx=(0, 4))
+        self.fame_combo = ttk.Combobox(r, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=10, style="Dark.TCombobox", font=("Malgun Gothic", 10))
+        self.fame_combo.pack(side="left")
+        r = sec("내 거래 기록")
+        tk.Label(r, text="매수가", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
+        self.entry_price = ent(r, self.price_var, 11); self.entry_price.pack(side="left", padx=(4, 8), ipady=2)
+        tk.Label(r, text="수량", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
+        self.entry_qty = ent(r, self.qty_var, 6); self.entry_qty.pack(side="left", padx=(4, 10), ipady=2)
+        btn(r, "매수", self.apply_purchase, "#3a3126").pack(side="left", padx=(0, 4)); btn(r, "매도", self.show_sell_confirm_dialog, "#5c2e2e").pack(side="left")
+        r = sec("가격 알림")
+        self.lbl_alert = tk.Label(r, text="🔔 알림 없음", font=("Malgun Gothic", 10, "bold"), bg=C2, fg="#666666"); self.lbl_alert.pack(side="left", padx=(0, 8))
         self.alert_price_var = tk.StringVar(); self.alert_op_var = tk.StringVar(value="이상")
-        tk.Entry(g, textvariable=self.alert_price_var, width=12, bg="#11100f", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 10, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1).pack(side="left", padx=4)
-        ttk.Combobox(g, textvariable=self.alert_op_var, values=["이상", "이하"], state="readonly", width=4, style="Dark.TCombobox", font=("Malgun Gothic", 10)).pack(side="left")
-        tk.Button(g, text="알림 설정", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg="white", relief="flat", cursor="hand2", command=self.set_alert).pack(side="left", padx=(6, 2))
-        tk.Button(g, text="해제", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_TEXT, relief="flat", cursor="hand2", command=self.clear_alert).pack(side="left", padx=2)
-        g = grp(self.tool_row)
-        tk.Button(g, text="＋ 종목 찾기·추가", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=lambda: self.show_market_window("browse")).pack(side="left", padx=2)
-        tk.Button(g, text="시장 순위", font=("Malgun Gothic", 9, "bold"), bg="#3a3126", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_market_window).pack(side="left", padx=2)
-        tk.Button(g, text="📜 거래내역", font=("Malgun Gothic", 9, "bold"), bg="#2a2520", fg=BDO_GOLD_LIGHT, relief="flat", cursor="hand2", command=self.show_trade_log).pack(side="left", padx=2)
+        ent(r, self.alert_price_var, 11, 10).pack(side="left", ipady=2)
+        ttk.Combobox(r, textvariable=self.alert_op_var, values=["이상", "이하"], state="readonly", width=4, style="Dark.TCombobox", font=("Malgun Gothic", 10)).pack(side="left", padx=(4, 8))
+        btn(r, "설정", self.set_alert, "#3a3126").pack(side="left", padx=(0, 4)); btn(r, "해제", self.clear_alert, "#2a2520", BDO_TEXT).pack(side="left")
         tk.Frame(self.chart_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
 
         self.fig, (self.ax_price, self.ax_stock, self.ax_sales) = plt.subplots(
@@ -1013,8 +1027,10 @@ class BDOTerminalApp:
                     msg = str(e)[:100]; self.root.after(0, lambda: (b.config(text="업데이트 실패", state=tk.NORMAL), messagebox.showerror("업데이트 실패", msg))); return
                 self.root.after(0, lambda: bdo_update.install_and_exit(path, self.root))
             threading.Thread(target=bg, daemon=True).start()
-        b = tk.Button(self.tool_row, text=f"새 버전 {info['version']}", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=go)
-        self.tool_row.add(b)
+        b = tk.Button(self.hdr_actions, text=f"새 버전 {info['version']}", font=("Malgun Gothic", 9, "bold"), bg="#8c52ff", fg="white", relief="flat", cursor="hand2", command=go)
+        _k = self.hdr_actions.winfo_children()
+        if _k: b.pack(side="left", padx=(0, 6), before=_k[0])
+        else: b.pack(side="left")
 
     def show_market_window(self, tab="up1"):
         import bdo_marketui
@@ -1104,14 +1120,14 @@ class BDOTerminalApp:
         txt.config(state="disabled")
 
     def init_window_extras(self):
-        self.root.minsize(1100, 720)
+        self.root.minsize(1280, 760)
         self.root.after(4000, self.check_update_async)
         self.grip = tk.Label(self.root, text="◢", bg=BDO_BG, fg="#6b5a3a", cursor="size_nw_se", font=("Malgun Gothic", 11))
         self.grip.place(relx=1.0, rely=1.0, anchor="se"); self.grip.lift()
         self.grip.bind("<ButtonPress-1>", lambda e: setattr(self, "_rs", (e.x_root, e.y_root, self.root.winfo_width(), self.root.winfo_height())))
         def do_resize(e):
             x0, y0, w0, h0 = self._rs
-            self.root.geometry(f"{max(1100, w0 + e.x_root - x0)}x{max(720, h0 + e.y_root - y0)}")
+            self.root.geometry(f"{max(1280, w0 + e.x_root - x0)}x{max(760, h0 + e.y_root - y0)}")
         self.grip.bind("<B1-Motion>", do_resize)
         self.grip.bind("<ButtonRelease-1>", lambda e: self.apply_rounded_corners(self.root))
         self._rc_size = (0, 0); self._rc_job = None
