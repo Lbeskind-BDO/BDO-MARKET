@@ -6,7 +6,7 @@ sys.path.insert(0, here)
 import bdo_version as ver
 stage = os.path.join(here, "build_stage"); shutil.rmtree(stage, ignore_errors=True); os.makedirs(os.path.join(stage, "assets"))
 src = next(p for p in glob.glob("*.PY") + glob.glob("*.py") if p.lower().startswith("bdo 주식") or p.lower() == "bdo_main.py")
-for f in ("bdo_core.py", "bdo_market.py", "bdo_marketui.py", "bdo_ai.py", "bdo_update.py", "bdo_version.py", "auto_fetcher.py", "bdo_entry.py"):
+for f in ("bdo_core.py", "bdo_market.py", "bdo_marketui.py", "bdo_ai.py", "bdo_update.py", "bdo_license.py", "bdo_version.py", "auto_fetcher.py", "bdo_entry.py"):
     shutil.copy(f, stage)
 shutil.copy(src, os.path.join(stage, "bdo_main.py"))
 for w in glob.glob("*.webp"): shutil.copy(w, os.path.join(stage, "assets"))

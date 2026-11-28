@@ -1,3 +1,7 @@
 name = "bdo-market-ai"
 main = "index.js"
 compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "INV"
+id = "89ec1e8257ea466f92623b41992a632c"

@@ -103,12 +103,19 @@ def mutate_cfg(fn):
     return cfg
 
 def get_watch_items():
-    """이름->ID : 고정 + 풀 + 사용자 추가 - 삭제한 종목"""
+    """이름->ID (저장 순서 유지). cfg['watch'] 가 감시 목록의 유일한 원본. 최초 1회 기존(고정+풀+추가-삭제) 목록으로 이관."""
     cfg = load_cfg()
+    if isinstance(cfg.get("watch"), dict) and cfg["watch"]: return dict(cfg["watch"])
     items = {**FIXED_ITEMS, **POOL_ITEMS, **cfg.get("custom_items", {})}
-    for n in cfg.get("removed_items", []):
-        if n not in FIXED_ITEMS: items.pop(n, None)
+    for n in cfg.get("removed_items", []): items.pop(n, None)
+    mutate_cfg(lambda c: c.setdefault("watch", dict(items)) if not c.get("watch") else None)
     return items
+
+def watch_add(name, item_id):
+    mutate_cfg(lambda c: c.setdefault("watch", {}).__setitem__(name, int(item_id)))
+
+def watch_remove(name):
+    mutate_cfg(lambda c: c.get("watch", {}).pop(name, None))
 
 def new_rec():
     return {"history_dates": [], "history_price": [], "history_stock": [], "history_sales": [],

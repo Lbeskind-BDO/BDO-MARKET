@@ -7,3 +7,8 @@ bdo_config.json
 bdo_stock_db*.json
 backup_*/
 old_key.txt
+admin_token.txt
+admin.py
+license.json
+device.id
+shots/

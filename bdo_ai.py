@@ -34,7 +34,8 @@ def ask(system, user, max_tokens=3000):
     errs = []
     if proxy:
         try:
-            d = _post(proxy, {"system": system, "user": user, "max_tokens": max_tokens}, {"X-App": ver.APP_NAME}, timeout=90)
+            import bdo_license
+            d = _post(proxy, {"system": system, "user": user, "max_tokens": max_tokens}, bdo_license.headers(), timeout=90)
             if d.get("text"): return d["text"].strip(), d.get("provider", "proxy")
             errs.append("proxy empty")
         except Exception as e: errs.append(f"proxy: {e}"); core.log(f"AI 프록시 실패: {str(e)[:120]}")

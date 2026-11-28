@@ -188,3 +188,42 @@ def summary_text(n=8, min_price=100000):
             lines.append(f"- {r['name']}: {r['price']:,} ({extra.strip()}) 재고 {r['stock']:,}")
         parts.append(f"[{title}]\n" + "\n".join(lines))
     return "\n\n".join(parts)
+
+def rows_for(ids):
+    """지정 품목들의 최신 가격/재고/24h/7일 변동 (순위 행과 같은 모양)"""
+    ids = list(ids)
+    if not ids: return []
+    cutoff = (date.today() - timedelta(days=11)).isoformat()
+    c = conn()
+    try:
+        q = ",".join("?" * len(ids))
+        names = {r[0]: (r[1], r[2]) for r in c.execute(f"SELECT id,name,main_cat FROM items WHERE id IN ({q})", ids)}
+        snaps = c.execute(f"SELECT id,day,price,stock FROM snap WHERE id IN ({q}) AND day>=? ORDER BY day", (*ids, cutoff)).fetchall()
+    finally: c.close()
+    ser = defaultdict(dict)
+    for i, d, p, s in snaps: ser[i][d] = (p, s)
+    out = {}
+    for i in ids:
+        days = ser.get(i)
+        nm = names.get(i, ("", 0))
+        if not days: out[i] = {"id": i, "name": nm[0], "cat": nm[1], "price": 0, "stock": None, "ch1": None, "ch7": None, "vol": None, "value": None}; continue
+        last = max(days); ld = date.fromisoformat(last); price, stock = days[last]
+        def at(n):
+            for k in range(n, n + 4):
+                d = (ld - timedelta(days=k)).isoformat()
+                if d in days and days[d][0]: return days[d][0]
+        p1, p7 = at(1), at(7)
+        out[i] = {"id": i, "name": nm[0], "cat": nm[1], "price": price, "stock": stock,
+                  "ch1": (price - p1) / p1 * 100 if p1 else None, "ch7": (price - p7) / p7 * 100 if p7 else None, "vol": None, "value": None}
+    return [out[i] for i in ids]
+
+def browse(cat=None, q="", limit=400):
+    """전체 탐색: 거래소에 재고가 있는 품목을 누적 거래량 순으로(분류/이름 필터)"""
+    sql = "SELECT id FROM items WHERE active=1"; args = []
+    if cat: sql += " AND main_cat=?"; args.append(cat)
+    if q.strip(): sql += " AND name LIKE ?"; args.append(f"%{q.strip()}%")
+    sql += " ORDER BY trades DESC LIMIT ?"; args.append(limit)
+    c = conn()
+    try: ids = [r[0] for r in c.execute(sql, args)]
+    finally: c.close()
+    return rows_for(ids)
