@@ -857,11 +857,11 @@ class BDOTerminalApp:
         self.annot.xy = (x_c, y_p)
         self.annot.set_text(txt)
         self.annot.get_bbox_patch().set_edgecolor(edge_color)
-        offset_x, offset_y = 15, 15
-        if event.x > self.fig.bbox.width * 0.7: offset_x = -150
-        if event.y > self.fig.bbox.height * 0.7: offset_y = -110
-        elif event.y < self.fig.bbox.height * 0.3: offset_y = 30
-        self.annot.xyann = (offset_x, offset_y)
+        # 툴팁이 차트 밖으로 넘치지 않게: 점이 오른쪽/위쪽에 가까우면 반대 방향(왼쪽/아래)으로 펼친다
+        fx, fy = self.ax_price.transAxes.inverted().transform(self.ax_price.transData.transform((x_c, y_p)))
+        right = fx > 0.55; up = fy > 0.5
+        self.annot.set_ha("right" if right else "left"); self.annot.set_va("top" if up else "bottom")
+        self.annot.xyann = (-16 if right else 16, -16 if up else 16)
         self.annot.set_visible(True)
         self.fig.canvas.draw_idle()
 
