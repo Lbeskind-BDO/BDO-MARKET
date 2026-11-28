@@ -61,3 +61,10 @@ def market_commentary(summary):
 def item_comment(name, series_text):
     sys_p = PERSONA + "\n주어진 가격 추이만 근거로 3줄 이내로 해설해라(추세, 변동성, 주의점). 지어낸 수치 금지. '제목|설명' 형식 1~3줄."
     return ask(sys_p, f"[{name}]\n{series_text}", 1500)
+
+def recommend(cand_text, watch_text):
+    sys_p = PERSONA + """
+[내 관심종목]과 [후보] 실제 수집 데이터만 근거로, 후보 중에서 관심종목에 추가해 볼 만한 품목을 최대 5개 골라라.
+후보 목록에 없는 품목은 절대 추천하지 마라. 고를 때는 거래대금(유동성), 재고, 24시간/7일 변동을 근거로 삼고 없는 수치는 지어내지 마라.
+형식: 한 줄에 하나, '품목명|근거 한 줄'. 품목명은 후보 목록 표기 그대로. 마지막 줄은 '※ 투자 권유가 아닌 참고 의견' 한 줄."""
+    return ask(sys_p, f"[내 관심종목]\n{watch_text or '(없음)'}\n\n[후보]\n{cand_text}", 1500)

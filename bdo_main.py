@@ -122,6 +122,7 @@ class BDOTerminalApp:
         
         self.root.configure(bg="#000000")
         self.root.overrideredirect(True)
+        self._fixing = False
         self.root.bind("<Map>", self.on_window_map)
         
         self.main_container = tk.Frame(self.root, bg=BDO_BG)
@@ -135,6 +136,7 @@ class BDOTerminalApp:
             self.root.iconphoto(False, icon_img)
             self.app_icon = icon_img 
         except: pass 
+        self.root.after(300, self._apply_appwindow)
 
         self.images = {}
         self.current_item = "기억의 파편"
@@ -201,8 +203,25 @@ class BDOTerminalApp:
         self.root.iconify()
 
     def on_window_map(self, event):
-        if event.widget == self.root and self.root.state() == 'normal':
+        if event.widget == self.root and self.root.state() == 'normal' and not self._fixing:
             self.root.overrideredirect(True)
+            self.root.after(50, self._apply_appwindow)
+
+    def _apply_appwindow(self):
+        """테두리 없는 창도 작업표시줄에 아이콘이 뜨도록 APPWINDOW 속성 지정"""
+        if platform.system() != 'Windows' or self._fixing: return
+        try:
+            u = ctypes.windll.user32
+            hwnd = u.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+            st = u.GetWindowLongW(hwnd, -20)
+            if (st & 0x40000) and not (st & 0x80): return
+            u.SetWindowLongW(hwnd, -20, (st & ~0x80) | 0x40000)
+            self._fixing = True; self.root.withdraw()
+            self.root.after(40, self._reshow)
+        except Exception as e: core.log(f"작업표시줄 속성 실패: {e!r}")
+
+    def _reshow(self):
+        self.root.deiconify(); self.root.after(200, lambda: setattr(self, "_fixing", False))
 
     # ==========================================
     # ==========================================
@@ -221,8 +240,146 @@ class BDOTerminalApp:
         shown += [n for n, r in self.local_db.items() if isinstance(r, dict) and n not in shown and r.get("qty", 0) > 0]   # 보유 중인 종목은 항상 표시
         return shown
 
+    def shown_items(self):
+        return self.apply_filter(self.display_items())
+
+    SORTS = [("기본", "def"), ("이름", "name"), ("현재가", "price"), ("24시간", "d1"), ("7일", "d7"), ("재고", "stock"), ("일 거래대금", "value")]
+
+    def metric(self, n, k):
+        rec = self.rec(n); hp = [x for x in rec.get("history_price", []) if x]
+        pr = hp[-1] if hp else (rec.get("live") or {}).get("price")
+        if k == "price": return pr
+        if k == "d1": return (hp[-1] / hp[-2] - 1) * 100 if len(hp) >= 2 else None
+        if k == "d7":
+            base = hp[-8] if len(hp) >= 8 else (hp[0] if len(hp) >= 2 else None)
+            return (hp[-1] / base - 1) * 100 if base else None
+        if k == "stock":
+            hs = rec.get("history_stock", []); return hs[-1] if hs else (rec.get("live") or {}).get("stock")
+        if k == "value":
+            hs = rec.get("history_sales", []); return pr * hs[-1] if hs and pr else None
+        return None
+
+    @staticmethod
+    def _big(v):
+        return f"{v / 1e8:,.0f}억" if v >= 1e11 else f"{v / 1e8:,.1f}억" if v >= 1e8 else f"{v / 1e4:,.0f}만" if v >= 1e4 else f"{v:,.0f}"
+
+    def apply_filter(self, items):
+        q = self.f_q.get().strip().lower()
+        out = [n for n in items if q in n.lower()] if q else list(items)
+        for k, (lo, hi) in self.f_rng.items():
+            def ok(n):
+                v = self.metric(n, k)
+                if v is None: return False
+                if k == "value": v = v / 1e8
+                return (lo is None or v >= lo) and (hi is None or v <= hi)
+            out = [n for n in out if ok(n)]
+        k = self.f_sort
+        if k == "name": out.sort(key=lambda n: n, reverse=not self.f_desc)
+        elif k != "def":
+            have = [n for n in out if self.metric(n, k) is not None]; none = [n for n in out if self.metric(n, k) is None]
+            have.sort(key=lambda n: self.metric(n, k), reverse=self.f_desc); out = have + none
+        return out
+
+    def _filt_later(self):
+        if self._f_job: self.root.after_cancel(self._f_job)
+        self._f_job = self.root.after(200, self.rebuild_list_keep)
+
+    def _sync_filter_ui(self):
+        nm = dict((v, l) for l, v in self.SORTS)[self.f_sort]
+        self.f_sort_btn.config(text=f"{nm} ▾")
+        self.f_dir_btn.config(text="↓" if self.f_desc else "↑")
+        self.f_rng_btn.config(fg="#a78bfa" if self.f_rng else BDO_GOLD_LIGHT, text=f"조건{'●' if self.f_rng else ''}")
+
+    def sort_menu(self):
+        m = tk.Menu(self.root, tearoff=0, bg="#1e1c24", fg=BDO_TEXT, activebackground="#8b5cf6", activeforeground="white", bd=0, font=("Malgun Gothic", 10))
+        for l, v in self.SORTS: m.add_command(label=l, command=lambda v=v: self.set_sort(v))
+        b = self.f_sort_btn; m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def set_sort(self, v):
+        self.f_sort = v; self._sync_filter_ui(); self.rebuild_list_keep()
+
+    def toggle_dir(self):
+        self.f_desc = not self.f_desc; self._sync_filter_ui(); self.rebuild_list_keep()
+
+    def range_dialog(self):
+        rows = [("price", "현재가 (원)"), ("d1", "24시간 (%)"), ("d7", "7일 (%)"), ("stock", "재고 (개)"), ("value", "일 거래대금 (억)")]
+        w = tk.Toplevel(self.root); w.title("관심종목 조건"); w.configure(bg=BDO_PANEL_BG); w.transient(self.root); w.resizable(False, False)
+        w.geometry(f"+{self.root.winfo_x() + 120}+{self.root.winfo_y() + 220}")
+        tk.Label(w, text="비워 두면 제한 없음", font=("Malgun Gothic", 9), bg=BDO_PANEL_BG, fg="#8d8a99").grid(row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(12, 4))
+        ev = {}
+        for i, (k, l) in enumerate(rows, 1):
+            tk.Label(w, text=l, font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg=BDO_TEXT, width=14, anchor="w").grid(row=i, column=0, padx=(14, 6), pady=3)
+            lo, hi = self.f_rng.get(k, (None, None)); pair = []
+            for j, val in enumerate((lo, hi)):
+                e = tk.Entry(w, width=11, font=("Malgun Gothic", 10), bg="#17161d", fg=BDO_TEXT, insertbackground=BDO_TEXT, relief="flat", bd=4, highlightthickness=1, highlightbackground="#2f2c38", highlightcolor="#8b5cf6")
+                e.grid(row=i, column=1 + j, padx=(0, 10 if j else 4), pady=3)
+                if val is not None: e.insert(0, f"{val:g}")
+                pair.append(e)
+            ev[k] = pair
+        tk.Label(w, text="최소                         최대", font=("Malgun Gothic", 8), bg=BDO_PANEL_BG, fg="#8d8a99").grid(row=len(rows) + 1, column=1, columnspan=2, sticky="w")
+        def num(e):
+            t = e.get().replace(",", "").strip()
+            try: return float(t) if t else None
+            except ValueError: return None
+        def apply():
+            self.f_rng = {k: (num(a), num(b)) for k, (a, b) in ev.items() if num(a) is not None or num(b) is not None}
+            self._sync_filter_ui(); self.rebuild_list_keep(); w.destroy()
+        def reset():
+            self.f_rng = {}; self.f_q.set(""); self.f_sort = "def"; self.f_desc = True; self._sync_filter_ui(); self.rebuild_list_keep(); w.destroy()
+        bf = tk.Frame(w, bg=BDO_PANEL_BG); bf.grid(row=len(rows) + 2, column=0, columnspan=3, pady=(8, 12))
+        tk.Button(bf, text="적용", command=apply, bg="#8b5cf6", fg="white", relief="flat", font=("Malgun Gothic", 10, "bold"), padx=16, cursor="hand2").pack(side="left", padx=4)
+        tk.Button(bf, text="초기화", command=reset, bg="#2a2832", fg=BDO_GOLD_LIGHT, relief="flat", font=("Malgun Gothic", 10), padx=12, cursor="hand2").pack(side="left", padx=4)
+
+    def show_ai_reco(self):
+        if self._reco_busy: return
+        import bdo_market as mk, bdo_ai, bdo_marketui as mu
+        self._reco_busy = True; self.bs_quote_label.config(text="히히! 네 관심종목이랑 시장을 살펴보는 중이야...")
+        watch = list(self.display_items())
+        wl = []
+        for n in watch:
+            p, c1, c7 = self.metric(n, "price"), self.metric(n, "d1"), self.metric(n, "d7")
+            if p: wl.append(f"- {n}: {p:,}" + (f" (24h {c1:+.1f}%" if c1 is not None else " (24h -") + (f", 7일 {c7:+.1f}%)" if c7 is not None else ", 7일 -)"))
+        def bg():
+            try:
+                cands = mk.reco_candidates(set(watch))
+                if not cands: raise RuntimeError("후보 시세 데이터가 아직 없습니다. 잠시 뒤 다시 시도해 주세요.")
+                txt, prov = bdo_ai.recommend(mk.reco_text(cands), "\n".join(wl))
+                byname = {r["name"]: r for r in cands}; picks = []
+                for ln in txt.split("\n"):
+                    if "|" not in ln: continue
+                    nm, why = ln.split("|", 1); nm = re.sub(r"^[\s\-\*\d\.\)]+", "", nm).strip().strip("*[]")
+                    if nm in byname: picks.append((byname[nm], why.strip()))
+                note = next((l.strip() for l in txt.split("\n") if l.strip().startswith("※")), "※ 투자 권유가 아닌 참고 의견")
+                self.root.after(0, lambda: self._reco_window(picks, note, prov, mu))
+            except Exception as e:
+                m = str(e)[:120]; self.root.after(0, lambda: (self.bs_quote_label.config(text=f"AI 추천 실패: {m}"), setattr(self, "_reco_busy", False)))
+        threading.Thread(target=bg, daemon=True).start()
+
+    def _reco_window(self, picks, note, prov, mu):
+        self._reco_busy = False
+        self.bs_quote_label.config(text=f"히히! 추천 {len(picks)}개 골라 왔어! ({prov})")
+        if not picks: messagebox.showinfo("AI 추천", "추천할 만한 후보를 고르지 못했습니다. 잠시 뒤 다시 시도해 주세요."); return
+        win, b, _ = mu.shell(self.root, 560, 120 + 92 * len(picks), "✦ AI 관심종목 추천")
+        for r, why in picks:
+            fr = tk.Frame(b, bg=mu.SURF); fr.pack(fill="x", padx=16, pady=4)
+            top = tk.Frame(fr, bg=mu.SURF); top.pack(fill="x", padx=12, pady=(8, 0))
+            tk.Label(top, text=r["name"], font=("Malgun Gothic", 12, "bold"), bg=mu.SURF, fg=mu.GOLD).pack(side="left")
+            c1 = f"24h {r['ch1']:+.1f}%" if r["ch1"] is not None else ""
+            tk.Label(top, text=f"{r['price']:,}  {c1}", font=("Malgun Gothic", 9), bg=mu.SURF, fg=mu.MUT).pack(side="left", padx=10)
+            btn = tk.Label(top, text="＋ 추가", font=("Malgun Gothic", 9, "bold"), bg="#8b5cf6", fg="white", cursor="hand2", padx=10, pady=2); btn.pack(side="right")
+            def add(e, r=r, btn=btn):
+                if btn.cget("text") != "＋ 추가": return
+                btn.config(text="추가 중...", bg="#2a2832")
+                def job():
+                    ok, msg = self.add_watch_item(r["id"], r["name"])
+                    self.root.after(0, lambda: btn.config(text="추가됨" if ok else "실패", bg="#2a2832", cursor="arrow"))
+                threading.Thread(target=job, daemon=True).start()
+            btn.bind("<Button-1>", add)
+            tk.Label(fr, text=why, font=("Malgun Gothic", 10), bg=mu.SURF, fg=mu.TEXT, wraplength=490, justify="left", anchor="w").pack(fill="x", padx=12, pady=(2, 8))
+        tk.Label(b, text=note, font=("Malgun Gothic", 9), bg=mu.BG, fg=mu.MUT).pack(pady=(6, 0))
+
     def rebuild_list_keep(self):
-        self.build_item_list(self.display_items(), keep=self.current_item)
+        self.build_item_list(self.shown_items(), keep=self.current_item)
         self.update_ticker()
 
     def init_market_data(self):
@@ -368,6 +525,25 @@ class BDOTerminalApp:
         for _w in (_ab, _t1, _t2):
             _w.bind("<Button-1>", lambda e: self.show_market_window("browse"))
             _w.bind("<Enter>", lambda e: ([x.config(bg="#a78bfa") for x in (_ab, _t1, _t2)], _rcb._cv.itemconfigure("rr", fill="#a78bfa"))); _w.bind("<Leave>", lambda e: ([x.config(bg="#8b5cf6") for x in (_ab, _t1, _t2)], _rcb._cv.itemconfigure("rr", fill="#8b5cf6")))
+
+        # ---- 관심종목 검색/정렬/조건 필터 + AI 추천
+        self.f_sort, self.f_desc, self.f_rng, self._f_job, self._reco_busy = "def", True, {}, None, False
+        self.f_q = tk.StringVar(value="")
+        _fb = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _fb.pack(fill="x", padx=12, pady=(0, 6))
+        _eb = tk.Frame(_fb, bg="#17161d", highlightthickness=1, highlightbackground=BDO_BORDER, highlightcolor="#8b5cf6"); _eb.pack(fill="x")
+        tk.Label(_eb, text="🔍", font=("Malgun Gothic", 9), bg="#17161d", fg="#8d8a99").pack(side="left", padx=(6, 0))
+        tk.Entry(_eb, textvariable=self.f_q, font=("Malgun Gothic", 10), bg="#17161d", fg=BDO_TEXT, insertbackground=BDO_TEXT, relief="flat", bd=0).pack(side="left", fill="x", expand=True, padx=4, pady=4)
+        self.f_q.trace_add("write", lambda *a: self._filt_later())
+        _fr = tk.Frame(_fb, bg=BDO_PANEL_BG); _fr.pack(fill="x", pady=(5, 0))
+        def _fbtn(txt, cmd, side="left"):
+            b = tk.Label(_fr, text=txt, font=("Malgun Gothic", 9, "bold"), bg="#2a2832", fg=BDO_GOLD_LIGHT, cursor="hand2", padx=6, pady=3)
+            b.pack(side=side, padx=(0, 3)); b.bind("<Button-1>", lambda e: cmd())
+            b.bind("<Enter>", lambda e: b.config(bg="#3a3745")); b.bind("<Leave>", lambda e: b.config(bg="#2a2832")); return b
+        self.f_sort_btn = _fbtn("기본 ▾", self.sort_menu)
+        self.f_dir_btn = _fbtn("↓", self.toggle_dir)
+        self.f_rng_btn = _fbtn("조건", self.range_dialog)
+        _fbtn("✦ AI", self.show_ai_reco, "right")
+
         tk.Frame(self.list_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
 
         _lw = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _lw.pack(fill="both", expand=True)
@@ -562,6 +738,7 @@ class BDOTerminalApp:
     def build_item_list(self, items, keep=None):
         for widget in self.list_container.winfo_children(): widget.destroy()
         self.item_widgets.clear()
+        if not items: tk.Label(self.list_container, text="조건에 맞는 종목이 없습니다", font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg="#8d8a99").pack(pady=20)
         for item_name in items:
             row_frame = tk.Frame(self.list_container, bg="#1a1a1a", cursor="hand2")
             row_frame.pack(fill="x", padx=10, pady=2)
@@ -581,8 +758,14 @@ class BDOTerminalApp:
             if len(hp) >= 2 and hp[-2]:
                 c = (hp[-1] - hp[-2]) / hp[-2] * 100
                 chg_txt, chg_col = f"{c:+.1f}%", (C_UP if c > 0 else C_DN if c < 0 else BDO_TEXT)
+            if self.f_sort in ("price", "stock", "value", "d7"):
+                _v = self.metric(item_name, self.f_sort)
+                if _v is not None:
+                    if self.f_sort == "d7": chg_txt, chg_col = f"{_v:+.1f}%", (C_UP if _v > 0 else C_DN if _v < 0 else BDO_TEXT)
+                    else: chg_txt, chg_col = self._big(_v), BDO_TEXT
             chg_lbl = tk.Label(row_frame, text=chg_txt, font=("Malgun Gothic", 10, "bold"), bg="#1a1a1a", fg=chg_col)
             chg_lbl.pack(side="right", padx=8)
+            text_lbl.pack_forget(); text_lbl.config(anchor="w"); text_lbl.pack(side="left", fill="x", expand=True)      # 값이 항상 보이도록 이름이 남는 공간만 쓴다
             for w in (row_frame, icon_lbl, text_lbl, chg_lbl):
                 w.bind("<Button-1>", lambda e, n=item_name: self.select_item(n))
                 w.bind("<Button-3>", lambda e, n=item_name: self.item_context_menu(e, n))

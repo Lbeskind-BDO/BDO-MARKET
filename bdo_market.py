@@ -225,6 +225,23 @@ def summary_text(n=8, min_price=100000):
         parts.append(f"[{title}]\n" + "\n".join(lines))
     return "\n\n".join(parts)
 
+def reco_candidates(exclude=(), min_price=100000):
+    """AI 추천 후보: 거래대금 상위 + 7일 급등/급락 (이미 보는 종목 제외)"""
+    seen = {}
+    for kind, n in (("value", 25), ("up7", 8), ("dn7", 6)):
+        for r in rankings(kind, min_price=min_price, limit=n):
+            if r["name"] not in exclude: seen.setdefault(r["id"], r)
+    return list(seen.values())
+
+def reco_text(cands):
+    out = []
+    for r in cands:
+        v = f" 거래대금≈{r['value'] / 1e8:,.1f}억" if r.get("value") else ""
+        c1 = f"24h {r['ch1']:+.1f}%" if r["ch1"] is not None else "24h -"
+        c7 = f"7일 {r['ch7']:+.1f}%" if r["ch7"] is not None else "7일 -"
+        out.append(f"- {r['name']}: {r['price']:,} ({c1}, {c7}) 재고 {r['stock']:,}{v}")
+    return "\n".join(out)
+
 def rows_for(ids):
     """지정 품목들의 최신 가격/재고/24h/7일 변동 (순위 행과 같은 모양)"""
     ids = list(ids)
