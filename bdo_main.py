@@ -1252,30 +1252,33 @@ class BDOTerminalApp:
                 if len(text) < 100: raise RuntimeError("패치노트 본문을 읽지 못했습니다")
                 patch = self.extract_relevant(text)
 
-                system_prompt = """너는 검은사막의 탐욕스럽고 장난기 많은 '흑정령'이다.
-
-[규칙]
-1. 직업명·스킬·클래스 밸런스·몬스터 난이도·UI/그래픽/버그 수정은 시세와 무관하니 무시해라.
-2. 아래 항목은 직접이든 간접이든 거래소 수요·공급에 영향을 줄 수 있으니 반드시 검토해라: 신규/변경 조합식·의뢰가 요구하는 재료, 요리·연금 등 생활 컨텐츠에서 새로 얻는 아이템(거래 불가여도 제작 횟수가 늘어 재료 수요가 늘 수 있음), 아이템 삭제·변환, 거래소 등록 가능 여부 변경, 획득처 변경, 사냥터 은화 수익, 거래소 시스템(수수료 등).
-3. 근거는 [패치노트 발췌]와 [글에 언급된 아이템의 시세·제작 정보]에 있는 것만 써라. 현재가·재고·변동 수치는 제공된 값만 인용하고, 없는 수치나 레시피는 지어내지 마라. 데이터가 없으면 '시세 데이터 없음'이라고 써라.
-4. 필요 인원·수량을 알 수 없으므로 상승/하락을 단정하지 말고 '상승 가능/하락 가능/불확실'로 추정임을 밝히고, 지켜볼 지표(재고·거래량)를 한 마디 덧붙여라.
-5. 연구소 업데이트는 공식 서버에 나중에 반영된다. 글에 공식 서버 반영일이 적힌 항목만 날짜를 쓰고, 적히지 않았으면 '공식 반영일 미정'이라고 써라.
-6. 검토할 항목이 정말 하나도 없을 때만 한 줄 'NO_ITEM' 만 출력해라.
-
-[출력: 최대 5줄, 각 줄은 '제목|설명']
-제목은 '히히! 파트너, [핵심 아이템·재료명] 냄새가 나!' 형식으로 쓰고, 설명은 [패치 내용 1문장] + [시세 영향 추정과 근거(제공된 수치 인용) 1~2문장] + [반영일] 순서로 써라."""
+                import bdo_digest, bdo_ai
+                wl = list(core.get_watch_items())
                 try:
                     import bdo_recipe
-                    ctx = bdo_recipe.context(text)
+                    names = [n for n, _ in bdo_recipe.mentioned(text, 60)]
                 except Exception as e:
-                    core.log(f"레시피 조회 실패: {e!r}"); ctx = ""
-                user_prompt = f"[내 감시 종목 현황]\n{self.market_context()}\n\n[글에 언급된 아이템의 시세·제작 정보]\n{ctx or '(없음)'}\n\n[패치노트 발췌: {src_title}]\n{patch}"
-                import bdo_ai
-                resp_text, prov = bdo_ai.ask(system_prompt, user_prompt); core.log(f"AI 분석 완료: {prov}")
+                    core.log(f"품목 탐색 실패: {e!r}"); bdo_recipe = None; names = []
+                def ctx_fn(ex):
+                    try: return bdo_recipe.context(ex, maxn=12, limit=4000) if bdo_recipe else ""
+                    except Exception as e: core.log(f"레시피 조회 실패: {e!r}"); return ""
+                def watch_fn(ex):
+                    rows = [r for r in self.market_context().split("\n") if any(w in ex for w in wl if w in r)]
+                    return "\n".join(rows[:8])
+                built = {}
+                def build(t):
+                    sp, up, mx, ex = bdo_digest.build(text, t, names, wl, ctx_fn, watch_fn); built[t] = (up, ex); return sp, up, mx
+                local = False
+                try:
+                    resp_text, prov, tier = bdo_ai.ask_tiered(build); core.log(f"AI 분석 완료: {prov} (단계{tier}, 입력≈{bdo_digest.est_tokens(built[tier][0])}토큰)")
+                except RuntimeError as e:
+                    if not bdo_ai.too_large(e): raise
+                    last = built[max(built)]; resp_text = bdo_digest.local_digest(last[1], ctx_fn(last[1])); local = True
+                    core.log("AI 한도 초과 → 자체 요약")
                 if "NO_ITEM" in resp_text and "|" not in resp_text:
                     resp_text = "히히! 파트너, 이번 업데이트는 돈 냄새가 하나도 안 나! 사냥이나 하러 가자!|거래소 시세나 수익에 영향을 주는 아이템 패치가 없습니다."
-                core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title, "v": 2}))
-            self.root.after(0, self.build_news_ui, resp_text, src_title + ("  (저장된 분석 · ↻로 다시 분석)" if cached else ""))
+                (None if local else core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title, "v": 2})))
+            self.root.after(0, self.build_news_ui, resp_text, src_title + ("  (저장된 분석 · ↻로 다시 분석)" if cached else "  (AI 한도 초과 · 자체 요약 · ↻로 재시도)" if local else ""))
             self.root.after(0, lambda: self.bs_quote_label.config(text="히히! 분석 끝났어! 아래 글자를 눌러봐!"))
         except Exception as e:
             core.log(f"AI 분석 실패: {e!r}")

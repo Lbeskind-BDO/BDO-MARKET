@@ -48,7 +48,25 @@ def ask(system, user, max_tokens=3000):
                 t = fn(key, m, system, user, max_tokens)
                 if t: return t, f"{name}/{m}"
             except Exception as e: errs.append(f"{m}: {e}"); core.log(f"AI {m} 실패: {str(e)[:120]}")
-    raise RuntimeError("AI 호출 실패 - " + (errs[-1][:160] if errs else "사용 가능한 키/프록시가 없습니다"))
+    e = RuntimeError("AI 호출 실패 - " + (errs[-1][:160] if errs else "사용 가능한 키/프록시가 없습니다"))
+    e.errs = errs; raise e
+
+def too_large(e):
+    """입력이 공급자 한도(413/TPM/429/컨텍스트)를 넘어서 실패했는지"""
+    t = " ".join(getattr(e, "errs", []) or [str(e)])
+    return any(k in t for k in ("413", "Request too large", "TPM", "429", "too large", "exceeds", "RESOURCE_EXHAUSTED"))
+
+def ask_tiered(build, tiers=3):
+    """build(tier) -> (system, user, max_tokens). 한도 초과면 한 단계 작은 입력으로 자동 재시도. -> (text, provider, tier)"""
+    last = None
+    for t in range(tiers):
+        sys_p, usr, mx = build(t)
+        try:
+            txt, prov = ask(sys_p, usr, mx); return txt, prov, t
+        except RuntimeError as e:
+            last = e; core.log(f"AI 단계{t} 실패: {str(e)[:140]}")
+            if not too_large(e): break
+    raise last
 
 PERSONA = "너는 검은사막의 탐욕스럽고 장난기 많은 '흑정령'이다. 말투는 '히히!', '파트너' 를 섞되 숫자는 정확히 쓴다."
 
