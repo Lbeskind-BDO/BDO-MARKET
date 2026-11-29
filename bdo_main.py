@@ -112,8 +112,8 @@ class FlowFrame(tk.Frame):
         for w in self.items:
             self.update_idletasks()
             rw, rhh = w.winfo_reqwidth(), w.winfo_reqheight()
-            if x and x + rw > W: x = 0; y += rh + 2; rh = 0
-            w.place(x=x, y=y); x += rw + self.gap; rh = max(rh, rhh)
+            if x and x + rw > W: x = 0; y += rh + S(2); rh = 0
+            dpi.place_px(w, x=x, y=y); x += rw + S(self.gap); rh = max(rh, rhh)
         h = y + rh
         if int(self.cget("height") or 0) != h: self.configure(height=h)
 
@@ -375,8 +375,9 @@ class BDOTerminalApp:
         if not self.f_sum.winfo_ismapped(): self.f_sum.pack(fill="x", pady=(5, 0))
 
     def show_portfolio(self):
+        import bdo_marketui
         rows, inv, val, real = self.hold_stats()
-        win, inner = self.popup(860, 190 + 24 * max(3, min(len(rows), 14)), "◆ 내 보유 현황 ◆")
+        win, inner = self.popup(940, 200 + 34 * max(3, min(len(rows), 12)), "◆ 내 보유 현황 ◆")
         pnl = val - inv; pct = pnl / inv * 100 if inv else 0
         top = tk.Frame(inner, bg="#17161d"); top.pack(fill="x", padx=18, pady=(6, 8))
         def card(parent, title, text, col=BDO_TEXT):
@@ -386,15 +387,25 @@ class BDOTerminalApp:
         c = lambda v: C_UP if v > 0 else C_DN if v < 0 else BDO_TEXT
         card(top, "총 투자금", f"{inv:,}"); card(top, "평가액(세후)", f"{val:,}")
         card(top, "평가손익", f"{pnl:+,} ({pct:+.1f}%)", c(pnl)); card(top, "실현손익(누적)", f"{real:+,}", c(real))
-        txt = tk.Text(inner, bg="#1c1916", fg=BDO_TEXT, relief="flat", font=("Malgun Gothic", 10), highlightthickness=0, wrap="none", height=12)
-        txt.pack(fill="both", expand=True, padx=18, pady=(0, 6))
-        txt.tag_configure("up", foreground=C_UP); txt.tag_configure("dn", foreground=C_DN); txt.tag_configure("h", foreground=BDO_GOLD_LIGHT)
-        txt.insert(tk.END, f"{'종목':<18}{'수량':>8}{'평단':>14}{'현재가':>14}{'평가손익':>14}{'수익률':>9}\n", "h")
-        if not rows: txt.insert(tk.END, "\n보유 중인 종목이 없습니다.")
-        for n, q, avg, p, pl, pc in sorted(rows, key=lambda r: -abs(r[4])):
-            txt.insert(tk.END, f"{n[:14]:<18}{q:>8,}{avg:>14,}{p:>14,}")
-            txt.insert(tk.END, f"{pl:>+14,}{pc:>+8.1f}%\n", "up" if pl > 0 else "dn" if pl < 0 else "")
-        txt.config(state="disabled")
+        box = tk.Frame(inner, bg="#1c1916"); box.pack(fill="both", expand=True, padx=18, pady=(0, 6))
+        cv = tk.Canvas(box, bg="#1c1916", highlightthickness=0, bd=0)
+        sb = bdo_marketui.DarkScroll(box, cv.yview); cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y", padx=(0, 2), pady=4); cv.pack(side="left", fill="both", expand=True)
+        g = tk.Frame(cv, bg="#1c1916"); wid = cv.create_window(0, 0, window=g, anchor="nw")
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(wid, width=e.width))
+        g.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
+        FN = ("Malgun Gothic", 12); FH = ("Malgun Gothic", 11, "bold")
+        heads = [("종목", "w", 3), ("수량", "e", 1), ("평단", "e", 2), ("현재가", "e", 2), ("평가손익", "e", 2), ("수익률", "e", 1)]
+        for ci, (h, a, wt) in enumerate(heads):
+            g.grid_columnconfigure(ci, weight=wt, uniform="pf")
+            tk.Label(g, text=h, font=FH, bg="#1c1916", fg=BDO_GOLD_LIGHT, anchor=a).grid(row=0, column=ci, sticky="ew", padx=10, pady=(8, 6))
+        if not rows: tk.Label(g, text="보유 중인 종목이 없습니다.", font=FN, bg="#1c1916", fg="#8d8a99").grid(row=1, column=0, columnspan=6, pady=24)
+        for ri, (n, q, avg, p, pl, pc) in enumerate(sorted(rows, key=lambda r: -abs(r[4])), 1):
+            col = C_UP if pl > 0 else C_DN if pl < 0 else BDO_TEXT
+            vals = [(n, "w", BDO_TEXT), (f"{q:,}", "e", BDO_TEXT), (f"{avg:,}", "e", BDO_TEXT), (f"{p:,}", "e", BDO_TEXT), (f"{pl:+,}", "e", col), (f"{pc:+.1f}%", "e", col)]
+            for ci, (t, a, fg) in enumerate(vals):
+                tk.Label(g, text=t, font=FN, bg="#1c1916", fg=fg, anchor=a).grid(row=ri, column=ci, sticky="ew", padx=10, pady=4)
 
     def toggle_dir(self):
         self.f_desc = not self.f_desc; self._sync_filter_ui(); self.rebuild_list_keep()

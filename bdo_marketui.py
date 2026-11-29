@@ -4,6 +4,9 @@ import threading, platform, ctypes, tkinter as tk
 import tkinter.font as tkfont
 import bdo_market as mk
 import bdo_core as core
+import bdo_dpi as dpi
+import re
+px = dpi.S
 
 BG = "#0f0e0d"; SURF = "#171513"; SURF2 = "#211e1b"; LINE = "#2b2621"; TEXT = "#e9dfcf"; MUT = "#8d8574"
 ACC = "#8c52ff"; GOLD = "#e8d0a9"; UP = "#ff5a5a"; DN = "#4d94ff"; UPBG = "#3a1d1f"; DNBG = "#1b2943"
@@ -88,8 +91,8 @@ def _wrap(frame, widgets, gap=6):
         x = y = rh = 0
         for w in widgets:
             ww, wh = w.winfo_reqwidth(), w.winfo_reqheight()
-            if x + ww > W and x > 0: x = 0; y += rh + gap; rh = 0
-            w.place(x=x, y=y); x += ww + gap; rh = max(rh, wh)
+            if x + ww > W and x > 0: x = 0; y += rh + px(gap); rh = 0
+            dpi.place_px(w, x=x, y=y); x += ww + px(gap); rh = max(rh, wh)
         if int(frame.cget("height")) != y + rh: frame.configure(height=y + rh)
     frame.bind("<Configure>", lay)
     return lay
@@ -97,7 +100,7 @@ def _wrap(frame, widgets, gap=6):
 def open_market_window(app, on_add, on_remove=None, tab="browse"):
     """app: 메인 앱(root), on_add(item_id, name)/on_remove(name) -> (성공, 메시지)"""
     win, body, bar = shell(app.root, 960, 720, "시장", resizable=True)
-    S = {"kind": "browse", "cat": None, "period": 1, "minp": 100000, "rows": [], "msg": "", "gen": 0, "hover": -1, "wids": set()}
+    S = {"kind": "browse", "cat": None, "period": 1, "minp": 100000, "rows": [], "msg": "", "gen": 0, "hover": -1, "wids": set(), "all": [], "base": "", "flt": {}}
 
     # ---- 검색창 (제목줄에 상시 노출)
     sv = tk.StringVar()
@@ -151,13 +154,16 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     cv = tk.Canvas(mid, bg=BG, highlightthickness=0, bd=0)
     sb = DarkScroll(mid, cv.yview)
     cv.configure(yscrollcommand=sb.set); sb.pack(side="right", fill="y", padx=(0, 1)); cv.pack(side="left", fill="both", expand=True)
-    status = tk.Label(body, text="", font=(F, 9), bg=BG, fg=MUT, anchor="w"); status.pack(fill="x", padx=18, pady=(4, 10))
+    sbar = tk.Frame(body, bg=BG); sbar.pack(fill="x", padx=18, pady=(4, 10))
+    status = tk.Label(sbar, text="", font=(F, 9), bg=BG, fg=MUT, anchor="w"); status.pack(side="left", fill="x", expand=True)
+    fclear = tk.Label(sbar, text="", font=(F, 9, "bold"), bg=BG, fg=ACC, cursor="hand2")
+    fclear.bind("<Button-1>", lambda e: clear_filters())
     fn = tkfont.Font(family=F, size=11); fb = tkfont.Font(family=F, size=11, weight="bold")
-    RH = 46
+    RH = px(46)
 
     def columns(W):
-        order = [("value", 104, 800), ("stock", 92, 660), ("d7", 82, 560), ("d1", 82, 0), ("price", 124, 0)]
-        x = W - 12; out = {}
+        order = [("value", px(104), px(800)), ("stock", px(92), px(660)), ("d7", px(82), px(560)), ("d1", px(82), 0), ("price", px(124), 0)]
+        x = W - px(12); out = {}
         for k, w, minw_ in order:
             if W >= minw_: out[k] = x; x -= w
         return out, x
@@ -165,39 +171,133 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
         if fn.measure(text) <= maxw: return text
         while text and fn.measure(text + "…") > maxw: text = text[:-1]
         return text + "…"
-    LBL = {"price": "현재가", "d1": "24시간", "d7": "7일", "stock": "재고", "value": "일 거래대금"}
+    LBL = {"name": "아이템", "price": "현재가", "d1": "24시간", "d7": "7일", "stock": "재고", "value": "일 거래대금"}
+    KEY = {"price": "price", "d1": "ch1", "d7": "ch7", "stock": "stock", "value": "value"}
+    HITS = []
     def draw_header(_=None):
-        hdr.delete("all"); W = hdr.winfo_width() - 0
-        cols, left = columns(W)
-        hdr.create_text(64, 13, text="아이템", anchor="w", fill=MUT, font=(F, 9, "bold"))
-        for k, x in cols.items(): hdr.create_text(x - 8, 13, text=LBL[k], anchor="e", fill=MUT, font=(F, 9, "bold"))
+        hdr.delete("all"); W = hdr.winfo_width() - 0; hh = hdr.winfo_height(); HITS.clear()
+        cols, left = columns(W); mid_y = hh // 2
+        def lab(k, x, anchor, x0, x1):
+            on = k in S["flt"]
+            hdr.create_text(x, mid_y, text=LBL[k] + (" ●" if on else " ▾"), anchor=anchor, fill=ACC if on else MUT, font=(F, 9, "bold"))
+            HITS.append((x0, x1, k))
+        lab("name", px(64), "w", px(56), max(px(120), left - px(10)))
+        for k, x in cols.items(): lab(k, x - px(8), "e", x - px({"value": 104, "stock": 92, "d7": 82, "d1": 82, "price": 124}[k]), x)
+    def hdr_click(e):
+        for x0, x1, k in HITS:
+            if x0 <= e.x <= x1: open_filter(k, e.x); return
+        close_pop()
+    hdr.bind("<Button-1>", hdr_click); hdr.config(cursor="hand2")
     def draw(keep=False):
         y0 = cv.yview()[0]
-        cv.delete("all"); rows = S["rows"]; W = max(cv.winfo_width(), 300)
+        cv.delete("all"); rows = S["rows"]; W = max(cv.winfo_width(), px(300))
         if not rows:
-            cv.create_text(W // 2, 110, text=S["msg"] or "표시할 항목이 없습니다.", fill=MUT, font=(F, 12), width=W - 80, justify="center")
-            cv.configure(scrollregion=(0, 0, W, 240)); return
-        cols, left = columns(W); wids = S["wids"]
+            cv.create_text(W // 2, px(110), text=S["msg"] or "표시할 항목이 없습니다.", fill=MUT, font=(F, 12), width=W - px(80), justify="center")
+            cv.configure(scrollregion=(0, 0, W, px(240))); return
+        cols, left = columns(W); wids = S["wids"]; mid_y = RH // 2
         for i, r in enumerate(rows):
             y = i * RH
-            rr(cv, 6, y + 3, W - 6, y + RH - 3, 10, fill=SURF, outline="", tags=(f"bg{i}",))
+            rr(cv, px(6), y + px(3), W - px(6), y + RH - px(3), px(10), fill=SURF, outline="", tags=(f"bg{i}",))
             on = r["id"] in wids
-            cv.create_text(34, y + RH // 2, text="★" if on else "☆", fill=GOLD if on else "#5d564a", font=(F, 16), tags=("star",))
-            cv.create_text(64, y + RH // 2, text=trunc(r["name"], max(80, left - 64 - 16)), anchor="w", fill=TEXT, font=fn)
-            if r.get("price"): cv.create_text(cols["price"] - 8, y + RH // 2, text=f"{r['price']:,}", anchor="e", fill=GOLD, font=fb)
-            else: cv.create_text(cols["price"] - 8, y + RH // 2, text="-", anchor="e", fill=MUT, font=fn)
+            cv.create_text(px(34), y + mid_y, text="★" if on else "☆", fill=GOLD if on else "#5d564a", font=(F, 16), tags=("star",))
+            cv.create_text(px(64), y + mid_y, text=trunc(r["name"], max(px(80), left - px(64) - px(16))), anchor="w", fill=TEXT, font=fn)
+            if r.get("price"): cv.create_text(cols["price"] - px(8), y + mid_y, text=f"{r['price']:,}", anchor="e", fill=GOLD, font=fb)
+            else: cv.create_text(cols["price"] - px(8), y + mid_y, text="-", anchor="e", fill=MUT, font=fn)
             for k, key in (("d1", "ch1"), ("d7", "ch7")):
                 if k not in cols: continue
-                v = r.get(key); x = cols[k] - 8
-                if v is None: cv.create_text(x, y + RH // 2, text="-", anchor="e", fill=MUT, font=fn); continue
+                v = r.get(key); x = cols[k] - px(8)
+                if v is None: cv.create_text(x, y + mid_y, text="-", anchor="e", fill=MUT, font=fn); continue
                 up = v > 0; dn = v < 0
-                rr(cv, x - 66, y + 10, x, y + RH - 10, 8, fill=UPBG if up else DNBG if dn else SURF2, outline="")
-                cv.create_text(x - 33, y + RH // 2, text=f"{v:+.1f}%", fill=UP if up else DN if dn else MUT, font=(F, 10, "bold"))
-            if "stock" in cols: cv.create_text(cols["stock"] - 8, y + RH // 2, text=f"{r['stock']:,}" if r.get("stock") is not None else "-", anchor="e", fill=MUT, font=fn)
-            if "value" in cols: cv.create_text(cols["value"] - 8, y + RH // 2, text=fmt_big(r.get("value")), anchor="e", fill=MUT, font=fn)
-        cv.configure(scrollregion=(0, 0, W, len(rows) * RH + 8))
+                rr(cv, x - px(66), y + px(10), x, y + RH - px(10), px(8), fill=UPBG if up else DNBG if dn else SURF2, outline="")
+                cv.create_text(x - px(33), y + mid_y, text=f"{v:+.1f}%", fill=UP if up else DN if dn else MUT, font=(F, 10, "bold"))
+            if "stock" in cols: cv.create_text(cols["stock"] - px(8), y + mid_y, text=f"{r['stock']:,}" if r.get("stock") is not None else "-", anchor="e", fill=MUT, font=fn)
+            if "value" in cols: cv.create_text(cols["value"] - px(8), y + mid_y, text=fmt_big(r.get("value")), anchor="e", fill=MUT, font=fn)
+        cv.configure(scrollregion=(0, 0, W, len(rows) * RH + px(8)))
         if keep: cv.yview_moveto(y0)
         S["hover"] = -1
+
+    # ---- 열(컬럼) 필터: 머리글을 누르면 조건 입력 창이 뜬다
+    def parse_num(t):
+        t = (t or "").replace(",", "").replace("%", "").replace(" ", "")
+        if not t: return None
+        neg = t.startswith("-"); t = t.lstrip("+-")
+        mult = {"억": 1e8, "만": 1e4, "천": 1e3, "백": 1e2}
+        parts = re.findall(r"(\d+(?:\.\d+)?)(억|만|천|백)?", t)
+        if not parts or "".join(a + b for a, b in parts) != t: raise ValueError(t)
+        v = sum(float(a) * (mult[b] if b else 1) for a, b in parts)
+        return -v if neg else v
+    def refilter():
+        rows = S["all"]; f = S["flt"]
+        if "name" in f: q = f["name"].lower(); rows = [r for r in rows if q in r["name"].lower()]
+        for k, (lo, hi) in ((k, v) for k, v in f.items() if k != "name"):
+            key = KEY[k]
+            def ok(r, key=key, lo=lo, hi=hi):
+                v = r.get(key)
+                if v is None: return False
+                return (lo is None or v >= lo) and (hi is None or v <= hi)
+            rows = [r for r in rows if ok(r)]
+        S["rows"] = rows
+        n = len(f)
+        fclear.config(text=f"필터 {n}개 해제 ✕" if n else "")
+        if n: fclear.pack(side="right")
+        else: fclear.pack_forget()
+        draw_header()
+    def apply_filters(keep=False):
+        refilter(); S["msg"] = "필터 조건에 맞는 항목이 없습니다." if S["flt"] else (S["msg"] or "")
+        cv.yview_moveto(0); draw()
+        say(S["base"] + (f" · 필터 {len(S['rows'])}/{len(S['all'])}개" if S["flt"] else ""))
+    def clear_filters(): close_pop(); S["flt"] = {}; apply_filters()
+    POP = {}
+    def close_pop():
+        if POP.get("w") is not None:
+            try: POP["w"].destroy()
+            except Exception: pass
+            POP["w"] = None
+    UNIT = {"price": "은화 (예: 10만, 1억)", "d1": "% (예: 5, -3)", "d7": "% (예: 10)", "stock": "개 (예: 100)", "value": "은화 (예: 10억, 5000만)"}
+    def open_filter(k, x):
+        close_pop()
+        pw = tk.Toplevel(win); pw.overrideredirect(True); pw.configure(bg=ACC); POP["w"] = pw
+        inn = tk.Frame(pw, bg=BG); inn.pack(padx=1, pady=1)
+        tk.Label(inn, text=f"{LBL[k]} 필터", font=(F, 10, "bold"), bg=BG, fg=GOLD).pack(anchor="w", padx=14, pady=(12, 6))
+        def field(label, init):
+            r = tk.Frame(inn, bg=BG); r.pack(fill="x", padx=14, pady=3)
+            tk.Label(r, text=label, font=(F, 9), bg=BG, fg=MUT, width=5, anchor="w").pack(side="left")
+            sv2 = tk.StringVar(value=init)
+            e = tk.Entry(r, textvariable=sv2, bg=SURF2, fg=TEXT, insertbackground=TEXT, relief="flat", bd=0, font=(F, 11), width=16, justify="right"); e.pack(side="left", ipady=5, padx=(4, 0))
+            return sv2, e
+        cur = S["flt"].get(k)
+        if k == "name":
+            v1, e1 = field("포함", cur or ""); v2 = None
+            tk.Label(inn, text="아이템 이름에 들어가는 글자", font=(F, 8), bg=BG, fg=MUT).pack(anchor="w", padx=14)
+        else:
+            fm = lambda v: "" if v is None else (f"{v:g}")
+            v1, e1 = field("최소", fm(cur[0]) if cur else ""); v2, e2 = field("최대", fm(cur[1]) if cur else "")
+            tk.Label(inn, text=UNIT[k], font=(F, 8), bg=BG, fg=MUT).pack(anchor="w", padx=14)
+        msg = tk.Label(inn, text="", font=(F, 8), bg=BG, fg="#ff8a8a"); msg.pack(anchor="w", padx=14)
+        def apply(_=None):
+            try:
+                if k == "name":
+                    t = v1.get().strip()
+                    if t: S["flt"]["name"] = t
+                    else: S["flt"].pop("name", None)
+                else:
+                    lo, hi = parse_num(v1.get()), parse_num(v2.get())
+                    if lo is not None and hi is not None and lo > hi: lo, hi = hi, lo
+                    if lo is None and hi is None: S["flt"].pop(k, None)
+                    else: S["flt"][k] = (lo, hi)
+            except ValueError:
+                msg.config(text="숫자를 확인해 주세요 (예: 10만, 1억)"); return
+            close_pop(); apply_filters()
+        def reset():
+            S["flt"].pop(k, None); close_pop(); apply_filters()
+        br = tk.Frame(inn, bg=BG); br.pack(fill="x", padx=14, pady=(8, 12))
+        for t, cmd, bgc, fgc in (("적용", apply, ACC, "white"), ("해제", reset, SURF2, MUT)):
+            b = tk.Label(br, text=t, font=(F, 10, "bold"), padx=16, pady=5, cursor="hand2", bg=bgc, fg=fgc); b.pack(side="left", padx=(0, 6)); b.bind("<Button-1>", lambda e, c=cmd: c())
+        pw.bind("<Return>", apply); pw.bind("<Escape>", lambda e: close_pop())
+        pw.update_idletasks()
+        rx = hdr.winfo_rootx() + x - pw.winfo_reqwidth() // 2; ry = hdr.winfo_rooty() + hdr.winfo_height() + px(4)
+        rx = max(win.winfo_rootx() + 4, min(rx, win.winfo_rootx() + win.winfo_width() - pw.winfo_reqwidth() - 4))
+        pw.geometry(f"+{rx}+{ry}"); pw.lift(); e1.focus_force()
 
     # ---- 상호작용
     def row_at(e):
@@ -208,13 +308,13 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
             if S["hover"] >= 0: cv.itemconfigure(f"bg{S['hover']}", fill=SURF)
             if i >= 0: cv.itemconfigure(f"bg{i}", fill=SURF2)
             S["hover"] = i
-        cv.config(cursor="hand2" if i >= 0 and e.x < 60 else "")
+        cv.config(cursor="hand2" if i >= 0 and e.x < px(60) else "")
     def on_click(e):
-        i = row_at(e)
-        if i >= 0 and e.x < 60: toggle(i)
+        close_pop(); i = row_at(e)
+        if i >= 0 and e.x < px(60): toggle(i)
     def on_dbl(e):
         i = row_at(e)
-        if i >= 0 and e.x >= 60: toggle(i)
+        if i >= 0 and e.x >= px(60): toggle(i)
     cv.bind("<Motion>", on_move); cv.bind("<Button-1>", on_click); cv.bind("<Double-Button-1>", on_dbl)
     win.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
     cv.bind("<Configure>", lambda e: (draw(True), draw_header())); hdr.bind("<Configure>", draw_header)
@@ -274,8 +374,10 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
                 rows, wids, msg, empty = [], set(), f"조회 실패: {str(e)[:80]}", f"조회 실패: {str(e)[:80]}"
             def fin():
                 if not win.winfo_exists() or gen != S["gen"]: return
-                S["rows"] = rows; S["wids"] = wids; S["msg"] = empty
-                cv.yview_moveto(0); draw(); say(msg)
+                S["all"] = rows; S["wids"] = wids; S["base"] = msg; S["empty"] = empty
+                refilter(); S["msg"] = "필터 조건에 맞는 항목이 없습니다." if S["flt"] and S["all"] else empty
+                cv.yview_moveto(0); draw()
+                say(msg + (f" · 필터 {len(S['rows'])}/{len(rows)}개" if S["flt"] else ""))
             win.after(0, fin)
         threading.Thread(target=bg, daemon=True).start()
 

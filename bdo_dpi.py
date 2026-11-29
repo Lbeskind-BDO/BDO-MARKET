@@ -226,3 +226,8 @@ def rescale_tree(w, r):
                         if nf: c.itemconfigure(it, font=nf)
             except Exception: pass
         rescale_tree(c, r)
+
+
+def place_px(w, **kw):
+    """배율을 다시 곱하지 않고(이미 px로 계산된 좌표) 그대로 place."""
+    (_RAW.get("place") or tk.Place.place_configure)(w, **kw)
