@@ -154,6 +154,7 @@ class BDOTerminalApp:
         
         self.vp_var = tk.BooleanVar(value=True) 
         self.fame_var = tk.StringVar(value="7000 이상") 
+        for _v in (self.vp_var, self.fame_var): _v.trace_add("write", lambda *_: self.after(10, self._tax_changed))   # 수수료 설정이 바뀌면 손익 표시 갱신
         
         self.setup_ui()
         self.apply_rounded_corners(self.root) 
@@ -848,8 +849,8 @@ class BDOTerminalApp:
 
         avg = db_rec.get("avg_price", 0); qty = db_rec.get("qty", 0)
         if qty > 0:
-            pnl = (curr_p - avg) * qty if curr_p else 0
-            self.lbl_my_portfolio.config(text=f"[보유 평단: {avg:,} 은화 | 수량: {qty:,} 개 | 평가손익: {'+' if pnl > 0 else ''}{int(pnl):,}]",
+            pnl = int(curr_p * qty * self.calculate_tax_multiplier()) - avg * qty if curr_p else 0   # 수수료(세후) 반영
+            self.lbl_my_portfolio.config(text=f"[보유 평단: {avg:,} 은화 | 수량: {qty:,} 개 | 평가손익(세후): {'+' if pnl > 0 else ''}{int(pnl):,}]",
                                          fg="#ffff44" if pnl >= 0 else "#8b5cf6")
         else:
             self.lbl_my_portfolio.config(text="[보유 평단: 0 은화 | 수량: 0 개]", fg="#555555")
@@ -908,6 +909,10 @@ class BDOTerminalApp:
         self.bs_quote_label.config(text=f"히히! [{name}] 매수 완료! (새 평단가: {res['avg']:,} / 총 {res['q']:,}개)")
         self.entry_price.delete(0, tk.END); self.entry_qty.delete(0, tk.END)
         self.update_info_panel(); self.draw_chart(); self.update_hold_summary()
+
+    def _tax_changed(self):
+        try: self.update_info_panel(); self.update_hold_summary()
+        except Exception: pass
 
     def calculate_tax_multiplier(self):
         base_rate = 0.65
@@ -1172,8 +1177,8 @@ class BDOTerminalApp:
         mp, mq = db_rec.get("avg_price", 0), db_rec.get("qty", 0)
         edge_color = BDO_GOLD_DARK
         if mp > 0 and mq > 0:
-            profit = (y_p - mp) * mq
-            txt += f"\n\n평단: {mp:,}\n손익: {'+' if profit > 0 else ''}{int(profit):,}"
+            profit = int(y_p * mq * self.calculate_tax_multiplier()) - mp * mq   # 수수료(세후) 반영
+            txt += f"\n\n평단: {mp:,}\n손익(세후): {'+' if profit > 0 else ''}{int(profit):,}"
             edge_color = "#d6ad5e" if profit > 0 else "#8b5cf6"
 
         self.annot.xy = (x_c, y_p)
