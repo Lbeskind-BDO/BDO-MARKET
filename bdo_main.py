@@ -1241,7 +1241,7 @@ class BDOTerminalApp:
             link = href if href.startswith("http") else base + href
 
             cache = core.load_cfg().get("ai_cache", {})
-            cached = (not force) and cache.get("url") == link and cache.get("v") == 3 and cache.get("result")
+            cached = (not force) and cache.get("url") == link and cache.get("v") == 4 and cache.get("result")
             if cached:
                 resp_text = cache["result"]
             else:
@@ -1277,7 +1277,7 @@ class BDOTerminalApp:
                     core.log("AI 한도 초과 → 자체 요약")
                 if "NO_ITEM" in resp_text and "|" not in resp_text:
                     resp_text = "히히! 파트너, 이번 업데이트는 돈 냄새가 하나도 안 나! 사냥이나 하러 가자!|거래소 시세나 수익에 영향을 주는 아이템 패치가 없습니다."
-                (None if local else core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title, "v": 3})))
+                (None if local else core.mutate_cfg(lambda c: c.__setitem__("ai_cache", {"url": link, "result": resp_text, "title": src_title, "v": 4})))
             self.root.after(0, self.build_news_ui, resp_text, src_title + ("  (저장된 분석 · ↻로 다시 분석)" if cached else "  (AI 한도 초과 · 자체 요약 · ↻로 재시도)" if local else ""))
             self.root.after(0, lambda: self.bs_quote_label.config(text="히히! 분석 끝났어! 아래 글자를 눌러봐!"))
         except Exception as e:

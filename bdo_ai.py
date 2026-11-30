@@ -15,19 +15,19 @@ def _post(url, payload, headers, timeout=60):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:150]}")
 
-def _gemini(key, model, system, user, max_tokens):
+def _gemini(key, model, system, user, max_tokens, temp=0.3):
     d = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", {
         "systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens}}, {"x-goog-api-key": key})
+        "generationConfig": {"temperature": temp, "maxOutputTokens": max_tokens}}, {"x-goog-api-key": key})
     return "".join(p.get("text", "") for p in d["candidates"][0]["content"].get("parts", []) if not p.get("thought")).strip()
 
-def _groq(key, model, system, user, max_tokens):
-    body = {"model": model, "temperature": 0.3, "max_tokens": max_tokens, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+def _groq(key, model, system, user, max_tokens, temp=0.3):
+    body = {"model": model, "temperature": temp, "max_tokens": max_tokens, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     if "gpt-oss" in model: body["reasoning_effort"] = "low"
     d = _post("https://api.groq.com/openai/v1/chat/completions", body, {"Authorization": "Bearer " + key})
     return (d["choices"][0]["message"].get("content") or "").strip()
 
-def ask(system, user, max_tokens=3000):
+def ask(system, user, max_tokens=3000, temp=0.3):
     """-> (text, provider). 모든 공급자가 실패하면 RuntimeError."""
     cfg = core.load_cfg()
     proxy = cfg.get("ai_proxy_url") or ver.AI_PROXY_URL
@@ -35,7 +35,7 @@ def ask(system, user, max_tokens=3000):
     if proxy:
         try:
             import bdo_license
-            d = _post(proxy, {"system": system, "user": user, "max_tokens": max_tokens}, bdo_license.headers(), timeout=90)
+            d = _post(proxy, {"system": system, "user": user, "max_tokens": max_tokens, "temperature": temp}, bdo_license.headers(), timeout=90)
             if d.get("text"): return d["text"].strip(), d.get("provider", "proxy")
             errs.append("proxy empty")
         except Exception as e: errs.append(f"proxy: {e}"); core.log(f"AI 프록시 실패: {str(e)[:120]}")
@@ -45,7 +45,7 @@ def ask(system, user, max_tokens=3000):
         if not key: continue
         for m in models:
             try:
-                t = fn(key, m, system, user, max_tokens)
+                t = fn(key, m, system, user, max_tokens, temp)
                 if t: return t, f"{name}/{m}"
             except Exception as e: errs.append(f"{m}: {e}"); core.log(f"AI {m} 실패: {str(e)[:120]}")
     e = RuntimeError("AI 호출 실패 - " + (errs[-1][:160] if errs else "사용 가능한 키/프록시가 없습니다"))
@@ -56,13 +56,13 @@ def too_large(e):
     t = " ".join(getattr(e, "errs", []) or [str(e)])
     return any(k in t for k in ("413", "Request too large", "TPM", "429", "too large", "exceeds", "RESOURCE_EXHAUSTED"))
 
-def ask_tiered(build, tiers=3):
+def ask_tiered(build, tiers=3, temp=0.85):
     """build(tier) -> (system, user, max_tokens). 한도 초과면 한 단계 작은 입력으로 자동 재시도. -> (text, provider, tier)"""
     last = None
     for t in range(tiers):
         sys_p, usr, mx = build(t)
         try:
-            txt, prov = ask(sys_p, usr, mx); return txt, prov, t
+            txt, prov = ask(sys_p, usr, mx, temp); return txt, prov, t
         except RuntimeError as e:
             last = e; core.log(f"AI 단계{t} 실패: {str(e)[:140]}")
             if not too_large(e): break

@@ -223,14 +223,14 @@ export default {
     // ---- AI (인증 필요) ----
     if (!await verify(env, req.headers.get("X-Code"), req.headers.get("X-Device"), req.headers.get("X-Token"))) return J({ error: "unauthorized" }, 401);
     const system = String(b.system || "").slice(0, 8000), user = String(b.user || "").slice(0, 30000);
-    const max = Math.min(Number(b.max_tokens) || 2000, 4000);
+    const max = Math.min(Number(b.max_tokens) || 2000, 4000), temp = Math.max(0, Math.min(Number(b.temperature) || 0.3, 1));
     if (!user) return J({ error: "empty" }, 400);
     const errs = [];
     if (env.GEMINI_API_KEY) for (const m of GEMINI) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
           method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig: { temperature: 0.3, maxOutputTokens: max } }) });
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig: { temperature: temp, maxOutputTokens: max } }) });
         const d = await r.json();
         const t = (d.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("").trim();
         if (r.ok && t) return J({ text: t, provider: "gemini/" + m });
@@ -239,7 +239,7 @@ export default {
     }
     if (env.GROQ_API_KEY) for (const m of GROQ) {
       try {
-        const body = { model: m, temperature: 0.3, max_tokens: max, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+        const body = { model: m, temperature: temp, max_tokens: max, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
         if (m.includes("gpt-oss")) body.reasoning_effort = "low";
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.GROQ_API_KEY }, body: JSON.stringify(body) });
         const d = await r.json(); const t = (d.choices?.[0]?.message?.content || "").trim();

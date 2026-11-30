@@ -89,8 +89,10 @@ def saved_geometry():
     return W, H, x, y, mx
 
 def parse_geo(g):
-    m = re.match(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", g or "")
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))) if m else None
+    m = re.match(r"(\d+)x(\d+)([+-])(-?\d+)([+-])(-?\d+)", g or "")
+    if not m: return None
+    x = int(m.group(4)) * (1 if m.group(3) == "+" else -1); y = int(m.group(6)) * (1 if m.group(5) == "+" else -1)
+    return int(m.group(1)), int(m.group(2)), x, y
 
 def save_window(geo, maximized):
     p = parse_geo(geo)
