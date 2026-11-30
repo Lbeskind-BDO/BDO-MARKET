@@ -43,7 +43,7 @@ async function verify(env, code, device, token) {
 }
 
 
-const BUILD = "1.3.0-9";
+const BUILD = "1.3.0-11";
 const KST = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const AR = "https://api.arsha.io";
 const getJ = async (env, k) => { const t = await env.MK.get(k); return t ? JSON.parse(t) : null; };
@@ -70,7 +70,7 @@ async function collect(env) {
   if (!r.ok) throw new Error("arsha " + r.status);
   const d = await r.json();
   if (!Array.isArray(d) || d.length < 1000) throw new Error("bad market data");
-  const rows = d.map(x => [x.id, x.name || "", x.mainCategory | 0, x.subCategory | 0, x.currentStock | 0, x.basePrice | 0, x.totalTrades | 0]);
+  const rows = d.map(x => [x.id, x.name || "", x.mainCategory | 0, x.subCategory | 0, Math.trunc(Number(x.currentStock)) || 0, Math.trunc(Number(x.basePrice)) || 0, Math.trunc(Number(x.totalTrades)) || 0]);   // 주의: `| 0` 은 32비트로 잘려 21억 초과 시세가 음수가 됨
   return store(env, rows, Date.now());
 }
 async function buildRank(env, rows, ts, days) {
