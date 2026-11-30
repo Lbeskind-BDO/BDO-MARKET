@@ -58,7 +58,26 @@ def shell(parent, w, h, title, resizable=False, minsize=(760, 520)):
     win = tk.Toplevel(parent); win.overrideredirect(True); win.configure(bg=LINE)
     try: x = parent.winfo_x() + (parent.winfo_width() - w) // 2; y = parent.winfo_y() + (parent.winfo_height() - h) // 2
     except Exception: x = y = 80
-    win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+    # 부모가 있는 모니터 안에 두고(음수 좌표 = 왼쪽 모니터도 그대로), 마지막으로 닫은 위치/크기가 있으면 복원
+    try:
+        l, t, r, b_ = dpi.work_rect(parent.winfo_x() + parent.winfo_width() // 2, parent.winfo_y() + parent.winfo_height() // 2)
+        x = min(max(x, l), max(l, r - w)); y = min(max(y, t), max(t, b_ - h))
+    except Exception: pass
+    key = "".join(c for c in title if c.isalnum())[:24] or "win"
+    try:
+        sv = (core.load_cfg().get("wpos") or {}).get(key)
+        if sv and dpi.monitor_rects(int(sv["x"]) + 40, int(sv["y"]) + 20, must_contain=True):
+            x, y = int(sv["x"]), int(sv["y"])
+            if resizable and sv.get("w") and sv.get("h"): w, h = max(minsize[0], int(sv["w"] * dpi.F)), max(minsize[1], int(sv["h"] * dpi.F))
+    except Exception: pass
+    win.geometry(f"{w}x{h}+{x}+{y}")
+    def _remember(e):
+        if e.widget is not win: return
+        try:
+            gx, gy, gw, gh = win.winfo_x(), win.winfo_y(), win.winfo_width(), win.winfo_height()
+            core.mutate_cfg(lambda c: c.setdefault("wpos", {}).__setitem__(key, {"x": gx, "y": gy, "w": round(gw / dpi.F, 1), "h": round(gh / dpi.F, 1)}))
+        except Exception: pass
+    win.bind("<Destroy>", _remember, add="+")
     body = tk.Frame(win, bg=BG); body.pack(fill="both", expand=True, padx=1, pady=1)
     bar = tk.Frame(body, bg=BG); bar.pack(fill="x")
     ttl = tk.Label(bar, text=title, font=(F, 13, "bold"), bg=BG, fg=GOLD); ttl.pack(side="left", padx=(18, 8), pady=10)
