@@ -106,7 +106,8 @@ def parse(txt, items, budget, tm):
         if act == "관망": qty = price = 0
         be = math.ceil(it["avg"] / tm) if held else 0
         plans.append({"name": nm, "act": act, "qty": qty, "price": price, "cur": cur, "why": why, "be": be,
-                      "loss": bool(act == "매도" and be and price < be), "cost": qty * price if act == "매수" else 0})
+                      "loss": bool(act == "매도" and be and price < be), "cost": qty * price if act == "매수" else 0,
+                      "pos": (it.get("tr") or {}).get("pos"), "held": held})
     order = {"매수": 0, "매도": 1, "관망": 2}
     plans.sort(key=lambda x: order[x["act"]])
     return plans, note

@@ -34,8 +34,8 @@ def rr(c, x0, y0, x1, y1, r, **kw):
 
 class DarkScroll(tk.Canvas):
     """얇은 다크 스크롤바 (내 스크롤 UI)"""
-    def __init__(self, parent, command):
-        super().__init__(parent, width=8, bg=BG, highlightthickness=0, bd=0)
+    def __init__(self, parent, command, bg=None):
+        super().__init__(parent, width=8, bg=bg or BG, highlightthickness=0, bd=0)
         self.cmd = command; self.lo = 0.0; self.hi = 1.0; self._d = 0
         self.bind("<Configure>", lambda e: self._draw()); self.bind("<ButtonPress-1>", self._press); self.bind("<B1-Motion>", self._move)
     def set(self, lo, hi): self.lo, self.hi = float(lo), float(hi); self._draw()
@@ -84,6 +84,7 @@ def shell(parent, w, h, title, resizable=False, minsize=(760, 520)):
     cl = tk.Label(bar, text="✕", font=(F, 13), bg=BG, fg=MUT, cursor="hand2", padx=16); cl.pack(side="right")
     cl.bind("<Button-1>", lambda e: win.destroy())
     cl.bind("<Enter>", lambda e: cl.config(fg="#ff6b6b")); cl.bind("<Leave>", lambda e: cl.config(fg=MUT))
+    tip(cl, "닫기 (Esc)")
     drag = {}
     def sd(e): drag["x"] = e.x_root - win.winfo_x(); drag["y"] = e.y_root - win.winfo_y()
     def dd(e): win.geometry(f"+{e.x_root - drag['x']}+{e.y_root - drag['y']}")
@@ -116,6 +117,93 @@ def _wrap(frame, widgets, gap=6):
     frame.bind("<Configure>", lay)
     return lay
 
+# ---------------- 공용 UI 부품 (툴팁 · 버튼 · 카드 · 대화상자) ----------------
+def tip(w, text, delay=450):
+    """버튼/라벨에 마우스를 올리면 잠시 뒤 뜨는 다크 툴팁. text는 문자열 또는 문자열을 돌려주는 함수. 모니터 가장자리에서는 안쪽으로 밀어 준다."""
+    st = {"job": None, "win": None}
+    def hide(_=None):
+        if st["job"]:
+            try: w.after_cancel(st["job"])
+            except Exception: pass
+            st["job"] = None
+        if st["win"]:
+            try: st["win"].destroy()
+            except Exception: pass
+            st["win"] = None
+    def show():
+        st["job"] = None
+        try:
+            if not w.winfo_exists(): return
+            t = text() if callable(text) else text
+            if not t: return
+            tw = tk.Toplevel(w); tw.overrideredirect(True)
+            try: tw.attributes("-topmost", True)
+            except Exception: pass
+            tk.Label(tw, text=t, font=(F, 9), bg=SURF2, fg=GOLD, justify="left", padx=10, pady=6, wraplength=300, bd=0, highlightthickness=1, highlightbackground=LINE).pack()
+            tw.update_idletasks()
+            tww, twh = tw.winfo_reqwidth(), tw.winfo_reqheight()
+            cx, cy, ww, wh = w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
+            try: l, t0, r, b = dpi.work_rect(cx + ww // 2, cy + wh // 2)
+            except Exception: l, t0, r, b = 0, 0, w.winfo_screenwidth(), w.winfo_screenheight()
+            x = min(max(cx, l + 4), r - tww - 4); y = cy + wh + 6
+            if y + twh > b - 4: y = cy - twh - 6
+            tw.geometry(f"+{x}+{y}"); st["win"] = tw
+        except Exception: pass
+    def enter(_=None): hide(); st["job"] = w.after(delay, show)
+    w.bind("<Enter>", enter, add="+"); w.bind("<Leave>", hide, add="+"); w.bind("<ButtonPress>", hide, add="+"); w.bind("<Destroy>", hide, add="+")
+    return w
+
+def btn(parent, text, cmd, kind="pri", tip_text=None, **kw):
+    """둥근 느낌의 플랫 버튼(라벨). kind: pri(보라) / sec(어두운) / dan(빨강) / ghost"""
+    bg, fg, hov = {"pri": (ACC, "white", "#a077ff"), "sec": (SURF2, GOLD, "#2b2621"), "dan": ("#782828", "white", "#9b3333"), "ghost": (SURF, MUT, SURF2)}[kind]
+    l = tk.Label(parent, text=text, font=(F, 10, "bold"), bg=bg, fg=fg, padx=14, pady=6, cursor="hand2", **kw)
+    l.bind("<Button-1>", lambda e: cmd()); l.bind("<Enter>", lambda e: l.config(bg=hov), add="+"); l.bind("<Leave>", lambda e: l.config(bg=bg), add="+")
+    if tip_text: tip(l, tip_text)
+    return l
+
+def card(parent, bg=None, **kw):
+    return tk.Frame(parent, bg=bg or SURF, highlightthickness=1, highlightbackground=LINE, bd=0, **kw)
+
+def chip(parent, text, bg=SURF2, fg=GOLD, **kw):
+    return tk.Label(parent, text=text, font=(F, 9, "bold"), bg=bg, fg=fg, padx=8, pady=2, **kw)
+
+def _modal(parent, title, w, h):
+    win, body, _bar = shell(parent, w, h, title)
+    try: win.grab_set()
+    except Exception: pass
+    return win, body
+
+def _h(msg, base=140):
+    lines = sum(max(1, -(-len(x) // 26)) for x in str(msg).split("\n"))
+    return min(base + 24 * lines, 460)
+
+def info(parent, title, msg, ok="확인"):
+    win, body = _modal(parent, title, 420, _h(msg, 150))
+    tk.Label(body, text=msg, font=(F, 10), bg=BG, fg=TEXT, wraplength=370, justify="left").pack(padx=24, pady=(8, 10), anchor="w")
+    btn(body, ok, win.destroy).pack(side="bottom", pady=(0, 18))
+    win.bind("<Return>", lambda e: win.destroy()); parent.wait_window(win)
+
+def confirm(parent, title, msg, ok="확인", cancel="취소", danger=False):
+    res = {"v": False}
+    win, body = _modal(parent, title, 420, _h(msg, 170))
+    tk.Label(body, text=msg, font=(F, 11), bg=BG, fg=TEXT, wraplength=370, justify="left").pack(padx=24, pady=(8, 10), anchor="w")
+    row = tk.Frame(body, bg=BG); row.pack(side="bottom", pady=(0, 18))
+    def yes(): res["v"] = True; win.destroy()
+    btn(row, ok, yes, "dan" if danger else "pri").pack(side="left", padx=6)
+    btn(row, cancel, win.destroy, "sec").pack(side="left", padx=6)
+    win.bind("<Return>", lambda e: yes()); parent.wait_window(win); return res["v"]
+
+def ask_text(parent, title, prompt, initial="", ok="확인"):
+    res = {"v": None}
+    win, body = _modal(parent, title, 420, _h(prompt, 210))
+    tk.Label(body, text=prompt, font=(F, 10), bg=BG, fg=TEXT, wraplength=370, justify="left").pack(padx=24, pady=(8, 6), anchor="w")
+    ent = tk.Entry(body, font=(F, 12), bg=SURF, fg="white", insertbackground="white", relief="flat", highlightthickness=1, highlightbackground=LINE, highlightcolor=ACC)
+    ent.pack(fill="x", padx=24, ipady=5); ent.insert(0, initial); ent.focus_set(); ent.select_range(0, tk.END)
+    row = tk.Frame(body, bg=BG); row.pack(side="bottom", pady=(0, 18))
+    def yes(*_): res["v"] = ent.get(); win.destroy()
+    btn(row, ok, yes).pack(side="left", padx=6); btn(row, "취소", win.destroy, "sec").pack(side="left", padx=6)
+    ent.bind("<Return>", yes); parent.wait_window(win); return res["v"]
+
 def open_market_window(app, on_add, on_remove=None, tab="browse"):
     """app: 메인 앱(root), on_add(item_id, name)/on_remove(name) -> (성공, 메시지)"""
     win, body, bar = shell(app.root, 960, 720, "시장", resizable=True)
@@ -146,8 +234,10 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
             w.bind("<Enter>", lambda e, w=w, on=on: None if on else w.config(fg=TEXT)); w.bind("<Leave>", lambda e, w=w, on=on: None if on else w.config(fg=MUT))
     for k, t in TABS:
         w = mkpill(trow, t, lambda k=k: pick(k)); w.pack(side="left", padx=(0, 6)); tabw[k] = w
+        tip(w, {"mine": "내가 고른 관심종목만 모아 봅니다", "browse": "전체 거래소 품목을 이름으로 검색하고 둘러봅니다", "up": "기간 내 가격이 가장 많이 오른 순위", "dn": "기간 내 가격이 가장 많이 내린 순위", "value": "하루 거래대금(가격×판매량)이 큰 순위", "volume": "하루 판매 개수가 많은 순위"}.get(k, t))
     ai = tk.Label(trow, text="✦ AI 시황 해설", font=(F, 10, "bold"), padx=14, pady=6, cursor="hand2", bg=BG, fg=ACC, highlightbackground=ACC, highlightthickness=1)
     ai.pack(side="right"); ai.bind("<Button-1>", lambda e: ai_comment())
+    tip(ai, "지금 보이는 순위 데이터를 바탕으로 AI가 시황을 짧게 해설합니다")
 
     # ---- 분류 칩 (클릭하면 즉시 반영)
     crow = tk.Frame(body, bg=BG, height=30); crow.pack(fill="x", padx=14)
@@ -155,6 +245,7 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     for key, name in [(None, "전체")] + list(mk.CATEGORIES.items()):
         w = tk.Label(crow, text=name, font=(F, 9, "bold"), padx=10, pady=3, cursor="hand2", bg=SURF2, fg=MUT)
         w.bind("<Button-1>", lambda e, k=key: setcat(k)); catw[key] = w; chips.append(w)
+        tip(w, "모든 분류를 봅니다" if key is None else f"{name} 분류만 봅니다")
     _wrap(crow, chips, 5)()
     # ---- 보조 필터 (순위 탭에서만)
     frow = tk.Frame(body, bg=BG);
@@ -162,9 +253,11 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     tk.Label(frow, text="기간", font=(F, 9), bg=BG, fg=MUT).pack(side="left", padx=(0, 6))
     for k, t in ((1, "24시간"), (7, "7일")):
         w = mkpill(frow, t, lambda k=k: setper(k), pad=(10, 3)); w.config(font=(F, 9, "bold")); w.pack(side="left", padx=(0, 4)); perw[k] = w
+        tip(w, f"급등·급락 순위를 {t} 변동률 기준으로 계산합니다")
     tk.Label(frow, text="최소 가격", font=(F, 9), bg=BG, fg=MUT).pack(side="left", padx=(18, 6))
     for t, v in MINP:
         w = mkpill(frow, t, lambda v=v: setmin(v), pad=(10, 3)); w.config(font=(F, 9, "bold")); w.pack(side="left", padx=(0, 4)); minw[v] = w
+        tip(w, "가격 제한 없이 모두 봅니다" if not v else f"현재가 {t[:-1]} 은화 이상인 품목만 봅니다")
 
     # ---- 목록 (캔버스 한 장에 직접 그림)
     lw = tk.Frame(body, bg=BG); lw.pack(fill="both", expand=True, padx=14, pady=(8, 0))
@@ -176,7 +269,8 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     sbar = tk.Frame(body, bg=BG); sbar.pack(fill="x", padx=18, pady=(4, 10))
     status = tk.Label(sbar, text="", font=(F, 9), bg=BG, fg=MUT, anchor="w"); status.pack(side="left", fill="x", expand=True)
     fclear = tk.Label(sbar, text="", font=(F, 9, "bold"), bg=BG, fg=ACC, cursor="hand2")
-    fclear.bind("<Button-1>", lambda e: clear_filters())
+    fclear.bind("<Button-1>", lambda e: clear_filters()); tip(fclear, "걸려 있는 열 필터를 모두 해제합니다")
+    tip(hdr, "열 제목을 누르면 그 열의 값 범위(최소~최대)로 거를 수 있습니다")
     fn = tkfont.Font(family=F, size=11); fb = tkfont.Font(family=F, size=11, weight="bold")
     RH = px(46)
 
@@ -312,6 +406,7 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
         br = tk.Frame(inn, bg=BG); br.pack(fill="x", padx=14, pady=(8, 12))
         for t, cmd, bgc, fgc in (("적용", apply, ACC, "white"), ("해제", reset, SURF2, MUT)):
             b = tk.Label(br, text=t, font=(F, 10, "bold"), padx=16, pady=5, cursor="hand2", bg=bgc, fg=fgc); b.pack(side="left", padx=(0, 6)); b.bind("<Button-1>", lambda e, c=cmd: c())
+            tip(b, "입력한 범위로 목록을 거릅니다" if t == "적용" else "이 열의 필터를 해제합니다")
         pw.bind("<Return>", apply); pw.bind("<Escape>", lambda e: close_pop())
         pw.update_idletasks()
         rx = hdr.winfo_rootx() + x - pw.winfo_reqwidth() // 2; ry = hdr.winfo_rooty() + hdr.winfo_height() + px(4)
