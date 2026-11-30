@@ -970,8 +970,9 @@ class BDOTerminalApp:
         self.chart_header.pack(fill="x", padx=10, pady=8)
         
         tk.Label(self.chart_header, text="◆ 암시장 차트", font=("Malgun Gothic", 13, "bold"), bg=BDO_PANEL_BG, fg=BDO_GOLD_LIGHT).pack(side="left")
-        self.lbl_my_portfolio = tk.Label(self.chart_header, text="[보유 평단: 0 은화 | 수량: 0 개]", font=("Malgun Gothic", 11, "bold"), bg=BDO_PANEL_BG, fg=C_SALES)
-        self.lbl_my_portfolio.pack(side="left", padx=15)
+        _pf = tk.Frame(self.chart_panel, bg=BDO_PANEL_BG); _pf.pack(fill="x", padx=10, pady=(0, 4))
+        self.lbl_my_portfolio = tk.Label(_pf, text="[보유 평단: 0 은화 | 수량: 0 개]", font=("Malgun Gothic", 11, "bold"), bg=BDO_PANEL_BG, fg=C_SALES, anchor="w", justify="left")
+        self.lbl_my_portfolio.pack(side="left", padx=(2, 0))
 
         P = BDO_PANEL_BG; C2 = "#25222d"; MUTC = "#8d8a99"
         # 헤더 오른쪽: 시장 순위 / 거래내역 (+ 새 버전 알림)
