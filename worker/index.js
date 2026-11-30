@@ -182,6 +182,7 @@ export default {
       if (!await env.DB.prepare("SELECT 1 FROM codes WHERE code=?").bind(c).first()) return J({ error: "no such code" }, 404);
       if (path === "/admin/revoke") { await env.DB.prepare("UPDATE codes SET revoked=? WHERE code=?").bind(b.undo ? 0 : 1, c).run(); return J({ ok: true, revoked: !b.undo }); }
       if (path === "/admin/reset") { await env.DB.prepare("DELETE FROM devices WHERE code=?").bind(c).run(); return J({ ok: true }); }
+      if (path === "/admin/max") { const m = Math.max(1, Math.min(Math.floor(Number(b.max)) || 3, 1000)); await env.DB.prepare("UPDATE codes SET max=? WHERE code=?").bind(m, c).run(); return J({ ok: true, max: m }); }
       if (path === "/admin/note") { await env.DB.prepare("UPDATE codes SET note=? WHERE code=?").bind(String(b.note || "").slice(0, 60), c).run(); return J({ ok: true }); }
       return J({ error: "unknown admin path" }, 404);
     }
@@ -290,9 +291,10 @@ function vis(){var f=$('f').value,b=$('bsel').value,q=$('q').value.trim().toUppe
  return DATA.codes.filter(function(c){if(b!==''&&String(c.batch)!==b)return false;if(f=='free'&&(c.used||c.revoked))return false;if(f=='used'&&!c.used)return false;if(f=='rev'&&!c.revoked)return false;
   return !q||c.code.indexOf(q)>=0||(c.note||'').toUpperCase().indexOf(q)>=0})}
 function rows(){$('tb').innerHTML=vis().slice(0,400).map(function(c){var st=c.revoked?'<span class="tag bad">폐기</span>':c.used?'<span class="tag use">사용 '+c.used+'/'+c.max+'</span>':'<span class="tag ok">미사용</span>';
- return '<tr class="'+(c.revoked?'rev':'')+'"><td><code>'+c.code+'</code></td><td>'+(c.batch||'-')+'</td><td>'+st+'</td><td><input value="'+esc(c.note||'')+'" onchange="note(\\''+c.code+'\\',this.value)" style="width:110px;padding:3px 6px"></td><td class="mut">'+esc(c.devices.join(', '))+'</td><td><button onclick="act(\\'/admin/revoke\\',\\''+c.code+'\\','+(c.revoked?1:0)+')">'+(c.revoked?'복구':'폐기')+'</button> <button onclick="act(\\'/admin/reset\\',\\''+c.code+'\\')">기기 초기화</button></td></tr>'}).join('')}
+ return '<tr class="'+(c.revoked?'rev':'')+'"><td><code>'+c.code+'</code></td><td>'+(c.batch||'-')+'</td><td>'+st+'</td><td><input value="'+esc(c.note||'')+'" onchange="note(\\''+c.code+'\\',this.value)" style="width:110px;padding:3px 6px"></td><td class="mut">'+esc(c.devices.join(', '))+'</td><td><button onclick="act(\\'/admin/revoke\\',\\''+c.code+'\\','+(c.revoked?1:0)+')">'+(c.revoked?'복구':'폐기')+'</button> <button onclick="act(\\'/admin/reset\\',\\''+c.code+'\\')">기기 초기화</button> <button onclick="setMax(\\''+c.code+'\\','+c.max+')">한도 '+c.max+'</button></td></tr>'}).join('')}
 ['f','bsel'].forEach(function(i){$(i).onchange=rows});$('q').oninput=rows;
 async function act(p,c,undo){if(p=='/admin/reset'&&!confirm(c+' 의 등록된 기기를 모두 해제할까요?'))return;await api(p,{code:c,undo:!!undo});load()}
+async function setMax(c,m){var v=prompt(c+' 기기 한도(1~1000)',m);if(v===null)return;await api('/admin/max',{code:c,max:Number(v)});load()}
 async function note(c,v){await api('/admin/note',{code:c,note:v})}
 async function mkBatch(){if(!confirm('새 배치(100개)를 지금 만들까요?'))return;await api('/admin/batch',{size:100});load()}
 async function collect(){$('msg').textContent='수집 중...';try{var r=await api('/admin/collect');$('msg').textContent='수집 완료: '+r.items+'품목 / 활성 '+r.active}catch(e){$('msg').textContent='수집 실패: '+e.message}load()}
