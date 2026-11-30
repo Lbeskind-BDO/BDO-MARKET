@@ -161,8 +161,21 @@ def btn(parent, text, cmd, kind="pri", tip_text=None, **kw):
     if tip_text: tip(l, tip_text)
     return l
 
-def card(parent, bg=None, **kw):
-    return tk.Frame(parent, bg=bg or SURF, highlightthickness=1, highlightbackground=LINE, bd=0, **kw)
+class RoundCard(tk.Frame):
+    """둥근 모서리 카드 (외곽선 색 지정 가능). 위젯은 .inner 에 담는다."""
+    def __init__(self, parent, fill=None, line=None, radius=12, outer=None, **kw):
+        super().__init__(parent, bg=outer or BG, bd=0, highlightthickness=0, **kw)
+        self._fill, self._line, self._r = fill or SURF, line or LINE, px(radius)
+        self._cv = tk.Canvas(self, bg=outer or BG, highlightthickness=0, bd=0); self._cv.place(x=0, y=0, relwidth=1, relheight=1)
+        self._cv.bind("<Configure>", self._cfg)
+        self.inner = tk.Frame(self, bg=self._fill); self.inner.pack(fill="both", expand=True, padx=3, pady=3)
+    def _cfg(self, e):
+        w, h = e.width, e.height; r = max(1, min(self._r, h // 2, w // 2)); self._cv.delete("rr")
+        rr(self._cv, 0, 0, w - 1, h - 1, r, fill=self._line, outline="", tags="rr")
+        r2 = max(1, r - 1); rr(self._cv, 1, 1, w - 2, h - 2, r2, fill=self._fill, outline="", tags="rr")
+
+def card(parent, bg=None, line=None, radius=12, **kw):
+    return RoundCard(parent, fill=bg or SURF, line=line or LINE, radius=radius, **kw)
 
 def chip(parent, text, bg=SURF2, fg=GOLD, **kw):
     return tk.Label(parent, text=text, font=(F, 9, "bold"), bg=bg, fg=fg, padx=8, pady=2, **kw)
