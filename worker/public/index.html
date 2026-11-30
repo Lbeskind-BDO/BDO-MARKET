@@ -60,8 +60,10 @@ async function openD(id){cur=id;try{if(!(history.state&&history.state.d))history
  try{var j=await get('/data/history?id='+id);var h=j.history||(j[0]&&j[0].history)||{};var pts=Object.keys(h).map(function(k){return[+k,+h[k]]}).filter(function(p){return p[1]>0}).sort(function(a,b){return a[0]-b[0]}).slice(-90);$('dmsg').textContent=pts.length?'최근 '+pts.length+'일 가격':'기록 없음';chart(pts)}catch(e){$('dmsg').textContent=e.message}}
 function hideD(){if($('detail').style.display!='none'){$('detail').style.display='none';if(tab=='hold')render()}}
 function closeD(){if(history.state&&history.state.d)history.back();else hideD()}
-window.addEventListener('popstate',function(e){var st=e.state||{};if(!st.d)hideD();if(!st.d&&st.t&&st.t!=tab){tab=st.t;drawTabs();render()}});
-try{history.replaceState({t:tab},'')}catch(e){}
+var EXIT=0;
+function toast(m){var t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:rgba(40,36,44,.95);color:#f1dfa8;border:1px solid #bba46d;padding:10px 18px;border-radius:20px;font-size:14px;z-index:99;transition:opacity .25s;pointer-events:none;white-space:nowrap';document.body.appendChild(t)}t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0},1900)}
+window.addEventListener('popstate',function(e){var st=e.state||{};if(st.g){if(Date.now()<EXIT){EXIT=0;history.back();return}EXIT=Date.now()+2000;toast('한 번 더 누르면 종료됩니다');try{history.pushState({t:tab},'')}catch(x){}return}if(!st.d)hideD();if(!st.d&&st.t&&st.t!=tab){tab=st.t;drawTabs();render()}});
+try{if(!history.state){history.replaceState({g:1},'');history.pushState({t:tab},'')}}catch(e){}
 function star(){$('dstar').textContent=watch.indexOf(cur)>=0?'★':'☆'}
 function saveWatch(){LS.setItem('bdo_watch',JSON.stringify(watch));if(AUTH)fetch('/watch',{method:'POST',headers:hd(),body:JSON.stringify({ids:watch})}).catch(function(){})}
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
