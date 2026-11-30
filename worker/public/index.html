@@ -25,7 +25,7 @@ canvas{touch-action:pan-y;width:100%;height:220px;background:#1e1c22;border-radi
 <div id="dinfo" style="margin:12px 0"></div><div id="hinfo" class="card" style="display:none"></div><div id="trade"><input id="tp" type="text" inputmode="numeric" autocomplete="off" oninput="cm(this)" placeholder="가격"><input id="tq" type="text" inputmode="numeric" autocomplete="off" oninput="cm(this)" placeholder="수량"><button class="bu" onclick="doTrade('b')">매수</button><button class="se" onclick="doTrade('s')">매도</button></div><div id="tmsg" class="mut" style="min-height:18px;margin:4px 0"></div><canvas id="cv"></canvas><div id="dmsg" class="mut" style="margin-top:8px"></div></div>
 <script>
 var $=function(i){return document.getElementById(i)},LS=localStorage,CATS={1:'주무기',5:'보조무기',10:'각성무기',15:'방어구',20:'장신구',25:'재료',30:'강화 재료',35:'소비',40:'생활도구',45:'연금석',50:'마력결정',55:'외형·기타',60:'염색약',65:'탈것 용품',70:'선박',75:'마차',80:'가구·장식',85:'광명석'};
-var TABS=[['up1','급등 24h'],['dn1','급락 24h'],['up7','급등 7일'],['dn7','급락 7일'],['value','거래대금'],['volume','거래량'],['hold','💼 보유'],['mine','★ 관심'],['search','검색']];
+var TABS=[['up1','급등 24h'],['dn1','급락 24h'],['up7','급등 7일'],['dn7','급락 7일'],['value','거래대금'],['volume','거래량'],['hold','💼 보유'],['mine','★ 관심'],['ai','✦ AI'],['search','검색']];
 var AUTH=null,RANK=null,LATEST=null,tab='up1',cur=null,watch=[];
 try{AUTH=JSON.parse(LS.getItem('bdo_auth')||'null');watch=JSON.parse(LS.getItem('bdo_watch')||'[]')}catch(e){}
 function dev(){var d=LS.getItem('bdo_dev');if(!d){d=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()).replace(/-/g,'');LS.setItem('bdo_dev',d)}return d}
@@ -39,7 +39,7 @@ function fmt(n){return n==null?'-':Math.round(n).toLocaleString('ko-KR')}
 function pct(v){return v==null?'<span class="mut">-</span>':'<span class="'+(v>0?'up':v<0?'dn':'')+'">'+(v>0?'+':'')+v.toFixed(1)+'%</span>'}
 function money(v){return v==null?'-':v>=1e8?(v/1e8).toFixed(1)+'억':v>=1e4?Math.round(v/1e4)+'만':fmt(v)}
 function drawTabs(){$('tabs').innerHTML=TABS.map(function(t){return '<button class="'+(t[0]==tab?'on':'')+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>'}).join('')}
-function setTab(t){tab=t;drawTabs();render()}
+function setTab(t){if(t!=tab){try{history.pushState({t:t},'')}catch(e){}}tab=t;drawTabs();render()}
 $('cat').innerHTML='<option value="">전체 분류</option>'+Object.keys(CATS).map(function(k){return '<option value="'+k+'">'+CATS[k]+'</option>'}).join('');
 $('cat').onchange=render;$('q').oninput=function(){if($('q').value&&tab!='search'){tab='search';drawTabs()}render()};
 async function loadLatest(){if(!LATEST){var j=await get('/data/latest');LATEST={ts:j.ts,map:{}};j.rows.forEach(function(r){LATEST.map[r[0]]={i:r[0],n:r[1],c:r[2],s:r[4],p:r[5]}})}return LATEST}
@@ -47,6 +47,7 @@ async function render(){var L=$('list');if(!AUTH)return;
  try{if(!RANK){RANK=await get('/data/rank');$('ts').textContent=new Date(RANK.ts).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
  var cat=$('cat').value,rows;
  if(tab=='hold'){holdView(L,await loadLatest());return}
+ if(tab=='ai'){aiView(L);return}
  if(tab=='mine'){var lt=await loadLatest(),rk={};['up1'].forEach(function(k){RANK.kinds[k].forEach(function(r){rk[r.i]=r})});rows=watch.map(function(id){return rk[id]||(lt.map[id]?{i:id,n:lt.map[id].n,c:lt.map[id].c,p:lt.map[id].p,s:lt.map[id].s,a:null,b:null}:null)}).filter(Boolean)}
  else if(tab=='search'){var q=$('q').value.trim();if(!q){L.innerHTML='<p class="mut" style="padding:14px">아이템 이름을 입력해 주세요.</p>';return}var lt=await loadLatest();rows=Object.values(lt.map).filter(function(r){return r.n.indexOf(q)>=0}).sort(function(a,b){return (b.s>0)-(a.s>0)||b.p-a.p}).slice(0,80)}
  else rows=RANK.kinds[tab];
@@ -54,12 +55,35 @@ async function render(){var L=$('list');if(!AUTH)return;
  var big=tab=='value'||tab=='volume';
  L.innerHTML=rows.slice(0,200).map(function(r){return '<div class="r" onclick="openD('+r.i+')"><div class="n">'+(watch.indexOf(r.i)>=0?'★ ':'')+r.n+'</div><div class="pr">'+fmt(r.p)+'</div><div class="m">'+(CATS[r.c]||'')+' · 재고 '+fmt(r.s)+'</div><div class="pr m">'+(big?(tab=='value'?money(r.w):fmt(r.v)+'개/일'):'24h '+pct(r.a)+' · 7일 '+pct(r.b))+'</div></div>'}).join('')||'<p class="mut" style="padding:14px">표시할 항목이 없습니다.</p>'}
  catch(e){L.innerHTML='<p class="err" style="padding:14px">'+e.message+'</p>'}}
-async function openD(id){cur=id;$('detail').style.display='flex';var lt=await loadLatest().catch(function(){return null}),r=lt&&lt.map[id];$('dn').textContent=r?r.n:'#'+id;
+async function openD(id){cur=id;try{if(!(history.state&&history.state.d))history.pushState({d:1,t:tab},'')}catch(e){}$('detail').style.display='flex';var lt=await loadLatest().catch(function(){return null}),r=lt&&lt.map[id];$('dn').textContent=r?r.n:'#'+id;
  $('dinfo').innerHTML=r?'<div style="font-size:24px;font-weight:700">'+fmt(r.p)+' <span class="mut" style="font-size:14px">은화</span></div><div class="mut">'+(CATS[r.c]||'')+' · 재고 '+fmt(r.s)+'</div>':'';star();$('tmsg').textContent='';$('tq').value='';$('tp').value=r?r.p:'';hinfo();$('dmsg').textContent='차트 불러오는 중...';
  try{var j=await get('/data/history?id='+id);var h=j.history||(j[0]&&j[0].history)||{};var pts=Object.keys(h).map(function(k){return[+k,+h[k]]}).filter(function(p){return p[1]>0}).sort(function(a,b){return a[0]-b[0]}).slice(-90);$('dmsg').textContent=pts.length?'최근 '+pts.length+'일 가격':'기록 없음';chart(pts)}catch(e){$('dmsg').textContent=e.message}}
-function closeD(){$('detail').style.display='none';if(tab=='hold')render()}
+function hideD(){if($('detail').style.display!='none'){$('detail').style.display='none';if(tab=='hold')render()}}
+function closeD(){if(history.state&&history.state.d)history.back();else hideD()}
+window.addEventListener('popstate',function(e){var st=e.state||{};if(!st.d)hideD();if(!st.d&&st.t&&st.t!=tab){tab=st.t;drawTabs();render()}});
+try{history.replaceState({t:tab},'')}catch(e){}
 function star(){$('dstar').textContent=watch.indexOf(cur)>=0?'★':'☆'}
 function saveWatch(){LS.setItem('bdo_watch',JSON.stringify(watch));if(AUTH)fetch('/watch',{method:'POST',headers:hd(),body:JSON.stringify({ids:watch})}).catch(function(){})}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+var AIR=null,AIB=false;
+function aiView(L){L.innerHTML='<div class="card"><div class="mut" style="margin-bottom:8px;line-height:1.5">거래대금·7일 급등락 후보 중 내 관심종목에 추가해 볼 만한 품목을 흑정령이 골라 줍니다. (투자 권유가 아닌 참고 의견)</div><button id="aib" class="p" onclick="aiReco()" style="width:100%">'+(AIB?'살펴보는 중...':'✦ 추천 받기')+'</button></div><div id="aiout">'+(AIR||'')+'</div>';if(AIB)$('aib').disabled=true}
+function sg(v){return v==null?'-':(v>0?'+':'')+v.toFixed(1)+'%'}
+async function aiReco(){if(AIB)return;AIB=true;var b=$('aib');b.disabled=true;b.textContent='살펴보는 중...';
+ try{var lt=await loadLatest(),K=RANK.kinds,seen={},c=[];
+  [['value',25],['up7',8],['dn7',6]].forEach(function(a){(K[a[0]]||[]).filter(function(r){return r.p>=100000}).slice(0,a[1]).forEach(function(r){if(watch.indexOf(r.i)<0&&!seen[r.i]){seen[r.i]=1;c.push(r)}})});
+  if(!c.length)throw new Error('후보 시세 데이터가 아직 없습니다. 잠시 뒤 다시 시도해 주세요.');
+  var rk={};(K.up1||[]).forEach(function(r){rk[r.i]=r});
+  var wt=watch.map(function(id){var r=rk[id],m=lt.map[id];return m?'- '+m.n+': '+fmt(m.p)+(r?' (24h '+sg(r.a)+', 7일 '+sg(r.b)+')':''):null}).filter(Boolean).join('\n');
+  var ct=c.map(function(r){return '- '+r.n+': '+fmt(r.p)+' (24h '+sg(r.a)+', 7일 '+sg(r.b)+') 재고 '+fmt(r.s)+(r.w?' 거래대금≈'+(r.w/1e8).toFixed(1)+'억':'')}).join('\n');
+  var sys="너는 검은사막의 탐욕스럽고 장난기 많은 '흑정령'이다. 말투는 '히히!', '파트너' 를 섞되 숫자는 정확히 쓴다.\n[내 관심종목]과 [후보] 실제 수집 데이터만 근거로, 후보 중에서 관심종목에 추가해 볼 만한 품목을 최대 5개 골라라.\n후보 목록에 없는 품목은 절대 추천하지 마라. 고를 때는 거래대금(유동성), 재고, 24시간/7일 변동을 근거로 삼고 없는 수치는 지어내지 마라.\n형식: 한 줄에 하나, '품목명|근거 한 줄'. 품목명은 후보 목록 표기 그대로. 마지막 줄은 '※ 투자 권유가 아닌 참고 의견' 한 줄.";
+  var r=await fetch('/',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},hd()),body:JSON.stringify({system:sys,user:'[내 관심종목]\n'+(wt||'(없음)')+'\n\n[후보]\n'+ct,max_tokens:1500,temperature:0.7})});
+  var j=await r.json();if(r.status==401||r.status==403){logout(true);throw new Error('인증 만료')}if(!r.ok||!j.text)throw new Error(j.error||'AI 응답 오류 ('+r.status+')');
+  var by={};c.forEach(function(x){by[x.n]=x});var html='',note='※ 투자 권유가 아닌 참고 의견';
+  j.text.split('\n').forEach(function(ln){var t=ln.trim();if(t.indexOf('※')==0){note=t;return}var k=ln.indexOf('|');if(k<0)return;var nm=ln.slice(0,k).replace(/^[\s\-\*\d\.\)]+/,'').replace(/[\*\[\]]/g,'').trim(),x=by[nm];if(x)html+='<div class="r"><div class="n" onclick="openD('+x.i+')">'+x.n+'</div><div class="pr">'+fmt(x.p)+'</div><div class="m" style="grid-column:1/-1;white-space:normal;line-height:1.5">'+esc(ln.slice(k+1).trim())+'</div><div style="grid-column:1/-1"><button onclick="aiAdd('+x.i+',this)">★ 관심 추가</button></div></div>'});
+  AIR=html?html+'<p class="mut" style="padding:8px 14px">'+esc(note)+' · '+(j.provider||'AI')+'</p>':'<p class="mut" style="padding:14px">추천할 만한 후보를 고르지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>'}
+ catch(e){AIR='<p class="err" style="padding:14px">AI 추천 실패: '+esc(e.message)+'</p>'}
+ AIB=false;if(tab=='ai')aiView($('list'))}
+function aiAdd(id,b){if(watch.indexOf(id)<0){watch.push(id);saveWatch()}b.textContent='★ 추가됨';b.disabled=true}
 function toggleStar(){var i=watch.indexOf(cur);if(i>=0)watch.splice(i,1);else watch.push(cur);saveWatch();star();if(tab=='mine')render()}
 async function pullWatch(){if(!AUTH)return;try{var j=await get('/data/watch');if(!j.ts){if(watch.length)saveWatch();return}
  if(JSON.stringify(j.ids)!==JSON.stringify(watch)){watch=j.ids;LS.setItem('bdo_watch',JSON.stringify(watch));if(tab=='mine')render()}}catch(e){}}
