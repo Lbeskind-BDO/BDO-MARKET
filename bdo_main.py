@@ -155,9 +155,11 @@ class BDOTerminalApp:
         self.price_var = tk.StringVar(); self.price_var.trace_add("write", self.format_price)
         self.qty_var = tk.StringVar(); self.qty_var.trace_add("write", self.format_qty)
         
-        self.vp_var = tk.BooleanVar(value=True) 
-        self.fame_var = tk.StringVar(value="7000 이상") 
-        for _v in (self.vp_var, self.fame_var): _v.trace_add("write", lambda *_: self.after(10, self._tax_changed))   # 수수료 설정이 바뀌면 손익 표시 갱신
+        _cfg = core.load_cfg()
+        self.vp_var = tk.BooleanVar(value=bool(_cfg.get("fee_vp", True)))
+        self.fame_var = tk.StringVar(value=_cfg.get("fee_fame") or "7000 이상")
+        self.ring_var = tk.BooleanVar(value=bool(_cfg.get("fee_ring", False)))          # 거상의 반지: 거래소 수령액 +5%
+        for _v in (self.vp_var, self.fame_var, self.ring_var): _v.trace_add("write", lambda *_: self.after(10, self._tax_changed))   # 수수료 설정이 바뀌면 손익 표시 갱신
         
         self.setup_ui()
         self.apply_rounded_corners(self.root) 
@@ -850,6 +852,10 @@ class BDOTerminalApp:
         
         self.status_lbl = tk.Label(self.api_frame, text="📡 시스템 로드 중...", font=("Malgun Gothic", 10, "bold"), bg="#111016", fg="#aaaaaa")
         self.status_lbl.pack(side="right", padx=10)
+        self.inq_btn = tk.Label(self.api_frame, text="✉ 문의", font=("Malgun Gothic", 9, "bold"), bg="#2a2832", fg=BDO_GOLD_LIGHT, padx=10, pady=2, cursor="hand2")
+        self.inq_btn.pack(side="right", padx=(0, 6), before=self.status_lbl)       # 제목표시줄 오른쪽(창 버튼 바로 왼쪽)
+        self.inq_btn.bind("<Button-1>", lambda e: self.show_inquiry()); self.inq_btn.bind("<Enter>", lambda e: self.inq_btn.config(bg="#3a3746")); self.inq_btn.bind("<Leave>", lambda e: self.inq_btn.config(bg="#2a2832"))
+        _mu.tip(self.inq_btn, "문의·오류 제보·건의는 텔레그램으로 남겨 주세요")
 
         self.close_btn = tk.Button(self.title_bar, text=" ✕ ", bg="#111016", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", 12, "bold"), bd=0, activebackground="#ff3b3b", activeforeground="white", cursor="hand2", command=self.close_app)
         self.close_btn.pack(side="right", padx=5, pady=2)
@@ -1012,11 +1018,18 @@ class BDOTerminalApp:
             if W < 50: return
             n = 3 if W >= 1180 else 2 if W >= 820 else 1
             for f in secs: f.grid_forget()
-            for i, f in enumerate(secs):
-                rr_, cc = i // n, i % n
-                f.grid(row=rr_, column=cc, columnspan=2 if (n == 2 and i == 2) else 1, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
-            for c in range(3):
-                card.grid_columnconfigure(c, weight=(0 if (n == 3 and c == 0) else 1) if c < n else 0, uniform="")
+            for c in range(6): card.grid_columnconfigure(c, weight=0, uniform="")
+            if n == 3:      # 윗줄: 밸류 / 가문 명성 / 거상의 반지, 아랫줄: 내 거래 기록 / 가격 알림
+                for i, f in enumerate(secs):
+                    rr_ = 0 if i < 3 else 1; cc = (i * 2) if i < 3 else (0 if i == 3 else 3); span = 2 if i < 3 else 3
+                    f.grid(row=rr_, column=cc, columnspan=span, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
+                for c in range(6): card.grid_columnconfigure(c, weight=1, uniform="c6")
+            else:
+                for i, f in enumerate(secs):
+                    rr_, cc = i // n, i % n
+                    last_odd = (n == 2 and i == len(secs) - 1 and i % 2 == 0)
+                    f.grid(row=rr_, column=cc, columnspan=2 if last_odd else 1, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
+                for c in range(n): card.grid_columnconfigure(c, weight=1)
         card.bind("<Configure>", relayout)
         def ent(parent, var, w, font=11):
             e = tk.Entry(parent, textvariable=var, width=w, bg="#312e3b", fg="white", font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground="#4a4658", highlightcolor="#8b5cf6", highlightthickness=1)
@@ -1025,15 +1038,22 @@ class BDOTerminalApp:
             l = tk.Label(parent, text=text, font=("Malgun Gothic", 10, "bold"), bg=bg, fg=fg, padx=14, pady=4, cursor="hand2"); l.bind("<Button-1>", lambda e: cmd())
             _mu.tip(l, {"매수": "입력한 매수가·수량을 매수로 기록하고 평단을 다시 계산합니다", "매도": "보유 수량을 현재가로 매도합니다 (확인 후 세후 손익을 정산)", "설정": "입력한 가격 이상/이하가 되면 알려 줍니다", "해제": "설정한 가격 알림을 해제합니다"}.get(text, ""))
             return l
+        CHK = dict(bg=C2, fg=BDO_TEXT, selectcolor="#17161d", activebackground=C2, activeforeground="white", font=("Malgun Gothic", 10))
         r = sec("밸류 패키지")
-        tk.Checkbutton(r, text="적용", variable=self.vp_var, bg=C2, fg=BDO_TEXT, selectcolor="#17161d", activebackground=C2, activeforeground="white", font=("Malgun Gothic", 10)).pack(side="left", padx=(0, 4))
-        tk.Label(r, text="가문 명성", font=("Malgun Gothic", 9), bg=C2, fg=MUTC).pack(side="left", padx=(2, 4))
-        self.fame_combo = ttk.Combobox(r, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=9, style="Dark.TCombobox", font=("Malgun Gothic", 10))
-        self.fame_combo.pack(side="left")
-        _cvb = btn(r, "⇄ 가치변환", self.convert_current, "#4a3a78"); _cvb.pack(side="left", padx=(8, 0))
+        _vpc = tk.Checkbutton(r, text="적용 (수령액 +30%)", variable=self.vp_var, **CHK); _vpc.pack(side="left", padx=(0, 6))
+        _cvb = btn(r, "⇄ 가치변환", self.convert_current, "#4a3a78"); _cvb.pack(side="left", padx=(6, 0))
         _mu.tip(_cvb, "지금 선택한 종목이 보유 중인 변환 재료면 바로 가치변환, 아니면 가치변환 리스트를 엽니다")
-        _mu.tip(self.fame_combo, "가문 명성 수치 구간 — 거래소 수수료 우대(1000~3999 +0.5%, 4000~6999 +1%, 7000 이상 +1.5%)가 세후 계산에 반영됩니다")
-        _mu.tip(r.winfo_children()[0], "밸류 패키지 사용 중이면 체크하세요 — 세후 손익·손익분기 계산에 반영됩니다")
+        _mu.tip(_vpc, "밸류 패키지 사용 중이면 체크하세요 — 거래소 수령액 +30%가 세후 손익·손익분기 계산에 반영됩니다")
+        r = sec("가문 명성")
+        self.fame_combo = ttk.Combobox(r, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=10, style="Dark.TCombobox", font=("Malgun Gothic", 10))
+        self.fame_combo.pack(side="left")
+        _mu.tip(self.fame_combo, "가문 명성 수치 구간 — 1000~3999 +0.5%, 4000~6999 +1%, 7000 이상 +1.5% (거래소 수령액)")
+        r = sec("거상의 반지")
+        _rgc = tk.Checkbutton(r, text="보유 (수령액 +5%)", variable=self.ring_var, **CHK); _rgc.pack(side="left")
+        _mu.tip(_rgc, "거상의 반지를 가지고 있으면 체크하세요 — 거래소 수령액이 상시 +5% 늘어납니다")
+        self.lbl_tm = tk.Label(r, text="", font=("Malgun Gothic", 9), bg=C2, fg=MUTC); self.lbl_tm.pack(side="right")
+        _mu.tip(self.lbl_tm, "현재 설정으로 계산한 거래소 수령률 (판매액 중 실제로 받는 비율)")
+        self.lbl_tm.config(text=f"수령률 {self.calculate_tax_multiplier() * 100:.3f}%")
         r = sec("내 거래 기록")
         tk.Label(r, text="매수가", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
         self.entry_price = _mu.hint(ent(r, self.price_var, 11), "가격"); self.entry_price.pack(side="left", padx=(4, 8), ipady=2)
@@ -1197,6 +1217,13 @@ class BDOTerminalApp:
         self.update_info_panel(); self.draw_chart(); self.update_hold_summary()
 
     def _tax_changed(self):
+        try:
+            vp, fa, rg = bool(self.vp_var.get()), self.fame_var.get(), bool(self.ring_var.get())
+            core.mutate_cfg(lambda c: c.update(fee_vp=vp, fee_fame=fa, fee_ring=rg))          # 다음 실행에도 유지
+        except Exception: pass
+        try:
+            if getattr(self, "lbl_tm", None): self.lbl_tm.config(text=f"수령률 {self.calculate_tax_multiplier() * 100:.3f}%")
+        except Exception: pass
         try: self.update_info_panel(); self.update_hold_summary()
         except Exception: pass
 
@@ -1213,6 +1240,7 @@ class BDOTerminalApp:
         if fame == "1000~3999": bonus += 0.005
         elif fame == "4000~6999": bonus += 0.010
         elif fame == "7000 이상": bonus += 0.015
+        if self.ring_var.get(): bonus += 0.05                  # 거상의 반지(상시 +5%) — 다른 수령액 혜택과 합산
         return base_rate * (1 + bonus)
 
     def show_sell_confirm_dialog(self):
@@ -1323,7 +1351,7 @@ class BDOTerminalApp:
         add_row(inner, "총 판매액 (세전)", f"{gross_revenue:,} 은화")
         
         tax_str = "적용" if self.vp_var.get() else "미적용"
-        add_row(inner, f"세금 적용률 (밸류 {tax_str})", f"{tax_mult*100:.2f} %", color=BDO_GOLD_DARK)
+        add_row(inner, f"세금 적용률 (밸류 {tax_str}{' · 거상의 반지' if self.ring_var.get() else ''})", f"{tax_mult*100:.2f} %", color=BDO_GOLD_DARK)
         add_row(inner, "실 수령액 (세후)", f"{net_revenue:,} 은화", color=BDO_GOLD_LIGHT, bold=True)
         tk.Label(inner, text="="*40, font=("Courier", 12), bg=paper_col, fg="#555555").pack(pady=5)
 
@@ -1708,6 +1736,31 @@ class BDOTerminalApp:
     def remove_item(self, name):
         ok, msg = self.remove_watch_item(name)
         if not ok: self.bs_quote_label.config(text=msg)
+
+    def show_inquiry(self):
+        """문의사항 플로팅 카드 - 버튼 바로 아래에 작게 뜨고, 텔레그램으로 연결"""
+        import bdo_license as lic
+        old = getattr(self, "_inq_win", None)
+        try:
+            if old is not None and old.winfo_exists(): old.destroy(); self._inq_win = None; return
+        except Exception: pass
+        url = f"https://t.me/{lic.TG_USER}"
+        W, H = 300, 176
+        win, b, _ = _mu.shell(self.root, W, H, "문의사항")
+        self._inq_win = win
+        try:
+            win.update_idletasks(); bt = self.inq_btn
+            l, t, r, bm = dpi.work_rect(bt.winfo_rootx(), bt.winfo_rooty())
+            x = min(max(bt.winfo_rootx() + bt.winfo_width() - S(W), l), r - S(W)); y = bt.winfo_rooty() + bt.winfo_height() + S(6)
+            win.geometry(f"{S(W)}x{S(H)}+{x}+{y}")
+        except Exception: pass
+        tk.Label(b, text="궁금한 점, 오류 제보, 건의는\n텔레그램으로 편하게 남겨 주세요.", font=("Malgun Gothic", 10), bg=_mu.BG, fg=BDO_TEXT, justify="left").pack(anchor="w", padx=18, pady=(6, 2))
+        tk.Label(b, text=f"t.me/{lic.TG_USER}", font=("Malgun Gothic", 9), bg=_mu.BG, fg=_mu.MUT).pack(anchor="w", padx=18)
+        row = tk.Frame(b, bg=_mu.BG); row.pack(anchor="w", padx=18, pady=(10, 0))
+        _mu.btn(row, "텔레그램으로 문의", lambda: (webbrowser.open(url), win.destroy()), "pri", "텔레그램 앱(없으면 웹)으로 대화창을 엽니다").pack(side="left")
+        def cp():
+            self.root.clipboard_clear(); self.root.clipboard_append(url); self.bs_quote_label.config(text="문의 링크를 복사했어!")
+        _mu.btn(row, "링크 복사", cp, "sec", "텔레그램 링크를 클립보드에 복사합니다").pack(side="left", padx=(6, 0))
 
     def show_trade_log(self):
         win, inner = self.popup(560, 460, f"◆ 거래 내역 - {self.current_item} ◆")
