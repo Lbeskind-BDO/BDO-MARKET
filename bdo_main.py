@@ -1016,20 +1016,15 @@ class BDOTerminalApp:
         def relayout(e=None):
             W = card.winfo_width()
             if W < 50: return
-            n = 3 if W >= 1180 else 2 if W >= 820 else 1
+            card.update_idletasks()
+            need = sum(f.winfo_reqwidth() for f in secs) + 8 * (len(secs) - 1)
+            n = len(secs) if W >= need else 3 if W >= 900 else 2 if W >= 600 else 1
             for f in secs: f.grid_forget()
-            for c in range(6): card.grid_columnconfigure(c, weight=0, uniform="")
-            if n == 3:      # 윗줄: 밸류 / 가문 명성 / 거상의 반지, 아랫줄: 내 거래 기록 / 가격 알림
-                for i, f in enumerate(secs):
-                    rr_ = 0 if i < 3 else 1; cc = (i * 2) if i < 3 else (0 if i == 3 else 3); span = 2 if i < 3 else 3
-                    f.grid(row=rr_, column=cc, columnspan=span, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
-                for c in range(6): card.grid_columnconfigure(c, weight=1, uniform="c6")
-            else:
-                for i, f in enumerate(secs):
-                    rr_, cc = i // n, i % n
-                    last_odd = (n == 2 and i == len(secs) - 1 and i % 2 == 0)
-                    f.grid(row=rr_, column=cc, columnspan=2 if last_odd else 1, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
-                for c in range(n): card.grid_columnconfigure(c, weight=1)
+            for c in range(8): card.grid_columnconfigure(c, weight=0, uniform="")
+            for i, f in enumerate(secs):
+                rr_, cc = i // n, i % n
+                f.grid(row=rr_, column=cc, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
+            for c in range(n): card.grid_columnconfigure(c, weight=(1 if n < len(secs) or c >= len(secs) - 2 else 0))
         card.bind("<Configure>", relayout)
         def ent(parent, var, w, font=11):
             e = tk.Entry(parent, textvariable=var, width=w, bg="#312e3b", fg="white", font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground="#4a4658", highlightcolor="#8b5cf6", highlightthickness=1)
@@ -1040,20 +1035,18 @@ class BDOTerminalApp:
             return l
         CHK = dict(bg=C2, fg=BDO_TEXT, selectcolor="#17161d", activebackground=C2, activeforeground="white", font=("Malgun Gothic", 10))
         r = sec("밸류 패키지")
-        _vpc = tk.Checkbutton(r, text="적용 (수령액 +30%)", variable=self.vp_var, **CHK); _vpc.pack(side="left", padx=(0, 6))
-        _cvb = btn(r, "⇄ 가치변환", self.convert_current, "#4a3a78"); _cvb.pack(side="left", padx=(6, 0))
-        _mu.tip(_cvb, "지금 선택한 종목이 보유 중인 변환 재료면 바로 가치변환, 아니면 가치변환 리스트를 엽니다")
+        _vpc = tk.Checkbutton(r, text="적용 (+30%)", variable=self.vp_var, **CHK); _vpc.pack(side="left")
         _mu.tip(_vpc, "밸류 패키지 사용 중이면 체크하세요 — 거래소 수령액 +30%가 세후 손익·손익분기 계산에 반영됩니다")
         r = sec("가문 명성")
         self.fame_combo = ttk.Combobox(r, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=10, style="Dark.TCombobox", font=("Malgun Gothic", 10))
         self.fame_combo.pack(side="left")
         _mu.tip(self.fame_combo, "가문 명성 수치 구간 — 1000~3999 +0.5%, 4000~6999 +1%, 7000 이상 +1.5% (거래소 수령액)")
         r = sec("거상의 반지")
-        _rgc = tk.Checkbutton(r, text="보유 (수령액 +5%)", variable=self.ring_var, **CHK); _rgc.pack(side="left")
+        _rgc = tk.Checkbutton(r, text="보유 (+5%)", variable=self.ring_var, **CHK); _rgc.pack(side="left")
         _mu.tip(_rgc, "거상의 반지를 가지고 있으면 체크하세요 — 거래소 수령액이 상시 +5% 늘어납니다")
-        self.lbl_tm = tk.Label(r, text="", font=("Malgun Gothic", 9), bg=C2, fg=MUTC); self.lbl_tm.pack(side="right")
-        _mu.tip(self.lbl_tm, "현재 설정으로 계산한 거래소 수령률 (판매액 중 실제로 받는 비율)")
-        self.lbl_tm.config(text=f"수령률 {self.calculate_tax_multiplier() * 100:.3f}%")
+        r = sec("가치변환")
+        _cvb = btn(r, "⇄ 가치변환", self.convert_current, "#4a3a78"); _cvb.pack(side="left")
+        _mu.tip(_cvb, "지금 선택한 종목이 보유 중인 변환 재료면 바로 가치변환, 아니면 가치변환 리스트를 엽니다")
         r = sec("내 거래 기록")
         tk.Label(r, text="매수가", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
         self.entry_price = _mu.hint(ent(r, self.price_var, 11), "가격"); self.entry_price.pack(side="left", padx=(4, 8), ipady=2)
