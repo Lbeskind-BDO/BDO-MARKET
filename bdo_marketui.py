@@ -118,6 +118,32 @@ def _wrap(frame, widgets, gap=6):
     return lay
 
 # ---------------- 공용 UI 부품 (툴팁 · 버튼 · 카드 · 대화상자) ----------------
+def fmtnum(v):
+    """숫자 표시용: 정수면 천 단위 쉼표, 소수면 유효숫자 4자리"""
+    if v is None: return ""
+    return f"{int(v):,}" if float(v).is_integer() else f"{v:,.4g}"
+
+def commas(ent):
+    """입력칸에 숫자를 치면 즉시 천 단위 쉼표가 붙는다. (숫자/-/. 만 있을 때만 · '5억' 같은 단위 입력은 그대로 둠)"""
+    import re as _re
+    def fix(_e=None):
+        t = ent.get()
+        if not _re.fullmatch(r"-?[\d,]*(\.\d*)?", t): return
+        sign = "-" if t.startswith("-") else ""; body = t.lstrip("-")
+        ip, dot, fp = body.partition(".")
+        ip = ip.replace(",", "")
+        new = sign + (f"{int(ip):,}" if ip else "") + dot + fp
+        if new == t: return
+        digits_before = sum(ch.isdigit() for ch in t[:ent.index("insert")])
+        ent.delete(0, "end"); ent.insert(0, new)
+        pos = 0; seen = 0
+        while pos < len(new) and seen < digits_before:
+            if new[pos].isdigit(): seen += 1
+            pos += 1
+        ent.icursor(pos)
+    ent.bind("<KeyRelease>", fix, add="+"); ent.bind("<FocusOut>", fix, add="+")
+    return ent
+
 def tip(w, text, delay=450):
     """버튼/라벨에 마우스를 올리면 잠시 뒤 뜨는 다크 툴팁. text는 문자열 또는 문자열을 돌려주는 함수. 모니터 가장자리에서는 안쪽으로 밀어 준다."""
     st = {"job": None, "win": None}
@@ -390,13 +416,14 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
             tk.Label(r, text=label, font=(F, 9), bg=BG, fg=MUT, width=5, anchor="w").pack(side="left")
             sv2 = tk.StringVar(value=init)
             e = tk.Entry(r, textvariable=sv2, bg=SURF2, fg=TEXT, insertbackground=TEXT, relief="flat", bd=0, font=(F, 11), width=16, justify="right"); e.pack(side="left", ipady=5, padx=(4, 0))
+            if label != "포함": commas(e)
             return sv2, e
         cur = S["flt"].get(k)
         if k == "name":
             v1, e1 = field("포함", cur or ""); v2 = None
             tk.Label(inn, text="아이템 이름에 들어가는 글자", font=(F, 8), bg=BG, fg=MUT).pack(anchor="w", padx=14)
         else:
-            fm = lambda v: "" if v is None else (f"{v:g}")
+            fm = fmtnum
             v1, e1 = field("최소", fm(cur[0]) if cur else ""); v2, e2 = field("최대", fm(cur[1]) if cur else "")
             tk.Label(inn, text=UNIT[k], font=(F, 8), bg=BG, fg=MUT).pack(anchor="w", padx=14)
         msg = tk.Label(inn, text="", font=(F, 8), bg=BG, fg="#ff8a8a"); msg.pack(anchor="w", padx=14)

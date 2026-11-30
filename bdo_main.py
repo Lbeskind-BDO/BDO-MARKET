@@ -447,8 +447,8 @@ class BDOTerminalApp:
             for j, val in enumerate((lo, hi)):
                 e = tk.Entry(gf, width=10, font=("Malgun Gothic", 10), bg=_mu.SURF, fg=BDO_TEXT, insertbackground=BDO_TEXT, relief="flat", bd=4, highlightthickness=1, highlightbackground=_mu.LINE, highlightcolor=_mu.ACC)
                 e.grid(row=i, column=1 + j, padx=(0, 8), pady=5)
-                if val is not None: e.insert(0, f"{int(val)}" if float(val).is_integer() else f"{val:.4g}")
-                pair.append(e)
+                if val is not None: e.insert(0, _mu.fmtnum(val))
+                _mu.commas(e); pair.append(e)
             ev[k] = pair
         def num(e):
             t = e.get().replace(",", "").strip()
@@ -499,7 +499,7 @@ class BDOTerminalApp:
         top = tk.Frame(inner, bg=_mu.BG); top.pack(fill="x", padx=18, pady=(4, 2))
         tk.Label(top, text="변환 횟수", font=("Malgun Gothic", 10), bg=_mu.BG, fg=_mu.MUT).pack(side="left")
         ent = tk.Entry(top, width=7, font=("Malgun Gothic", 11, "bold"), bg=_mu.SURF, fg="white", insertbackground="white", relief="flat", justify="center")
-        ent.insert(0, "1"); ent.pack(side="left", padx=8, ipady=2)
+        ent.insert(0, "1"); ent.pack(side="left", padx=8, ipady=2); _mu.commas(ent)
         tk.Label(top, text=f"수수료 반영률 {tm:.5f} · 시세는 거래소 최근 수집값", font=("Malgun Gothic", 9), bg=_mu.BG, fg=_mu.MUT).pack(side="right")
         body = tk.Frame(inner, bg=_mu.BG); body.pack(fill="both", expand=True, padx=18, pady=4)
         FN = ("Malgun Gothic", 10); FB = ("Malgun Gothic", 10, "bold")
@@ -561,7 +561,7 @@ class BDOTerminalApp:
         row = tk.Frame(b, bg=_mu.BG); row.pack(fill="x", padx=20)
         tk.Label(row, text="변환 수량", font=(F, 10), bg=_mu.BG, fg=_mu.TEXT).pack(side="left")
         ent = tk.Entry(row, width=9, font=(F, 12, "bold"), bg=_mu.SURF, fg="white", insertbackground="white", relief="flat", justify="center", highlightthickness=1, highlightbackground=_mu.LINE, highlightcolor=_mu.ACC)
-        ent.insert(0, f"{held:,}"); ent.pack(side="left", padx=8, ipady=3); _mu.tip(ent, "변환할 개수 (보유 수량 이하)")
+        ent.insert(0, f"{held:,}"); _mu.commas(ent); ent.pack(side="left", padx=8, ipady=3); _mu.tip(ent, "변환할 개수 (보유 수량 이하)")
         _mu.btn(row, "전부", lambda: (ent.delete(0, tk.END), ent.insert(0, f"{held:,}"), upd()), "sec", "보유 수량 전부 변환").pack(side="left")
         card_ = _mu.card(b); card_.pack(fill="both", expand=True, padx=20, pady=12); card = card_.inner
         msg = tk.Label(b, text="", font=(F, 9), bg=_mu.BG, fg="#ff8b6b", wraplength=470, justify="left"); msg.pack(padx=20, anchor="w")
@@ -1041,7 +1041,7 @@ class BDOTerminalApp:
         r = sec("가격 알림")
         self.lbl_alert = tk.Label(r, text="🔔 알림 없음", font=("Malgun Gothic", 10, "bold"), bg=C2, fg="#666666"); self.lbl_alert.pack(side="left", padx=(0, 8))
         self.alert_price_var = tk.StringVar(); self.alert_op_var = tk.StringVar(value="이상")
-        ent(r, self.alert_price_var, 9, 10).pack(side="left", ipady=2)
+        _mu.commas(ent(r, self.alert_price_var, 9, 10)).pack(side="left", ipady=2)
         ttk.Combobox(r, textvariable=self.alert_op_var, values=["이상", "이하"], state="readonly", width=4, style="Dark.TCombobox", font=("Malgun Gothic", 10)).pack(side="left", padx=(4, 8))
         btn(r, "설정", self.set_alert, "#2f2c38").pack(side="left", padx=(0, 4)); btn(r, "해제", self.clear_alert, "#2a2832", BDO_TEXT).pack(side="left")
         tk.Frame(self.chart_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
