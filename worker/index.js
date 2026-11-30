@@ -43,7 +43,7 @@ async function verify(env, code, device, token) {
 }
 
 
-const BUILD = "1.3.0-3";
+const BUILD = "1.3.0-4";
 const KST = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const AR = "https://api.arsha.io";
 const getJ = async (env, k) => { const t = await env.MK.get(k); return t ? JSON.parse(t) : null; };
