@@ -397,14 +397,14 @@ class BDOTerminalApp:
         g.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
         cv.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
         FN = ("Malgun Gothic", 12); FH = ("Malgun Gothic", 11, "bold")
-        heads = [("종목", "w", 3), ("수량", "e", 1), ("평단", "e", 2), ("현재가", "e", 2), ("평가손익", "e", 2), ("수익률", "e", 1)]
+        heads = [("종목", "w", 3), ("수량", "e", 1), ("평단", "e", 2), ("손익분기", "e", 2), ("현재가", "e", 2), ("평가손익", "e", 2), ("수익률", "e", 1)]
         for ci, (h, a, wt) in enumerate(heads):
             g.grid_columnconfigure(ci, weight=wt, uniform="pf")
             tk.Label(g, text=h, font=FH, bg="#1c1916", fg=BDO_GOLD_LIGHT, anchor=a).grid(row=0, column=ci, sticky="ew", padx=10, pady=(8, 6))
-        if not rows: tk.Label(g, text="보유 중인 종목이 없습니다.", font=FN, bg="#1c1916", fg="#8d8a99").grid(row=1, column=0, columnspan=6, pady=24)
+        if not rows: tk.Label(g, text="보유 중인 종목이 없습니다.", font=FN, bg="#1c1916", fg="#8d8a99").grid(row=1, column=0, columnspan=7, pady=24)
         for ri, (n, q, avg, p, pl, pc) in enumerate(sorted(rows, key=lambda r: -abs(r[4])), 1):
             col = C_UP if pl > 0 else C_DN if pl < 0 else BDO_TEXT
-            vals = [(n, "w", BDO_TEXT), (f"{q:,}", "e", BDO_TEXT), (f"{avg:,}", "e", BDO_TEXT), (f"{p:,}", "e", BDO_TEXT), (f"{pl:+,}", "e", col), (f"{pc:+.1f}%", "e", col)]
+            vals = [(n, "w", BDO_TEXT), (f"{q:,}", "e", BDO_TEXT), (f"{avg:,}", "e", BDO_TEXT), (f"{self.breakeven(avg):,}", "e", "#d6ad5e"), (f"{p:,}", "e", BDO_TEXT), (f"{pl:+,}", "e", col), (f"{pc:+.1f}%", "e", col)]
             for ci, (t, a, fg) in enumerate(vals):
                 tk.Label(g, text=t, font=FN, bg="#1c1916", fg=fg, anchor=a).grid(row=ri, column=ci, sticky="ew", padx=10, pady=4)
 
@@ -464,6 +464,60 @@ class BDOTerminalApp:
             except Exception as e:
                 m = str(e)[:120]; self.root.after(0, lambda: (self.bs_quote_label.config(text=f"AI 추천 실패: {m}"), setattr(self, "_reco_busy", False)))
         threading.Thread(target=bg, daemon=True).start()
+
+    def show_ai_plan(self):
+        """관심종목 매매 제안: 3개월 추이 + 보유 + (저장된) 연구소 소식 -> 무엇을/얼마나/얼마에"""
+        if getattr(self, "_plan_busy", False): return
+        import bdo_plan as bp, bdo_ai, bdo_marketui as mu
+        from tkinter import simpledialog
+        cfg = core.load_cfg(); last = cfg.get("ai_budget")
+        ans = simpledialog.askstring("AI 매매 제안", "이번에 쓸 수 있는 투자 예산을 입력하세요.\n(예: 5억, 3000만, 1.5억)", initialvalue=bp.short(last).replace("-", "") if last else "", parent=self.root)
+        if ans is None: return
+        budget = bp.parse_money(ans)
+        if not budget: messagebox.showinfo("AI 매매 제안", "예산을 이해하지 못했습니다. 예: 5억, 3000만"); return
+        core.mutate_cfg(lambda c: c.__setitem__("ai_budget", budget))
+        self._plan_busy = True; self.bs_quote_label.config(text="히히! 3개월 시세를 훑어보는 중이야...")
+        tm = self.calculate_tax_multiplier(); items = []
+        for n in self.display_items():
+            rec = self.rec(n); cur = self.metric(n, "price")
+            if not cur: continue
+            sl = [x for x in rec.get("history_sales", [])[-7:] if x]
+            items.append({"name": n, "cur": cur, "d1": self.metric(n, "d1"), "d7": self.metric(n, "d7"), "tr": bp.trend(rec.get("history_price", []), cur),
+                          "stock": self.metric(n, "stock"), "sales": sum(sl) / len(sl) if sl else None,
+                          "qty": int(rec.get("qty", 0) or 0), "avg": int(rec.get("avg_price", 0) or 0)})
+        research = (cfg.get("ai_cache") or {}).get("result", "")
+        used = {}
+        def mk(t):
+            sy, us, mx, use = bp.build(items, research, budget, tm, t); used["items"] = use; return sy, us, mx
+        def bg():
+            try:
+                if not items: raise RuntimeError("시세가 있는 관심종목이 없습니다.")
+                txt, prov, _t = bdo_ai.ask_tiered(mk, 3, temp=0.6)
+                plans, note = bp.parse(txt, used["items"], budget, tm)
+                self.root.after(0, lambda: self._plan_window(plans, note, prov, budget, mu))
+            except Exception as e:
+                m = str(e)[:120]; self.root.after(0, lambda: (self.bs_quote_label.config(text=f"AI 매매 제안 실패: {m}"), setattr(self, "_plan_busy", False)))
+        threading.Thread(target=bg, daemon=True).start()
+
+    def _plan_window(self, plans, note, prov, budget, mu):
+        self._plan_busy = False
+        self.bs_quote_label.config(text=f"히히! 매매 제안 {len(plans)}건 가져왔어! ({prov})")
+        if not plans: messagebox.showinfo("AI 매매 제안", "제안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요."); return
+        spend = sum(p["cost"] for p in plans)
+        win, b, _ = mu.shell(self.root, 620, 170 + 112 * len(plans), "✦ AI 매매 제안")
+        tk.Label(b, text=f"예산 {budget:,} 중 매수 합계 {spend:,} 은화", font=("Malgun Gothic", 10, "bold"), bg=mu.BG, fg=mu.GOLD).pack(pady=(4, 2))
+        col = {"매수": "#2e7d5b", "매도": "#a8452f", "관망": "#4b4a55"}
+        for p in plans:
+            fr = tk.Frame(b, bg=mu.SURF); fr.pack(fill="x", padx=16, pady=4)
+            top = tk.Frame(fr, bg=mu.SURF); top.pack(fill="x", padx=12, pady=(8, 0))
+            tk.Label(top, text=p["name"], font=("Malgun Gothic", 12, "bold"), bg=mu.SURF, fg=mu.GOLD).pack(side="left")
+            tk.Label(top, text=f" {p['act']} ", font=("Malgun Gothic", 10, "bold"), bg=col[p["act"]], fg="white").pack(side="left", padx=10)
+            if p["act"] != "관망":
+                d = (p["price"] / p["cur"] - 1) * 100 if p["cur"] else 0
+                tk.Label(fr, text=f"{p['qty']:,}개 × {p['price']:,}  (현재가 {p['cur']:,} 대비 {d:+.1f}%)  = {p['qty'] * p['price']:,}", font=("Malgun Gothic", 10), bg=mu.SURF, fg=mu.TEXT, anchor="w").pack(fill="x", padx=12, pady=(2, 0))
+            if p["loss"]: tk.Label(fr, text=f"⚠ 손익분기({p['be']:,}) 아래 매도 = 손절", font=("Malgun Gothic", 9, "bold"), bg=mu.SURF, fg="#ff8b6b", anchor="w").pack(fill="x", padx=12)
+            tk.Label(fr, text=p["why"], font=("Malgun Gothic", 10), bg=mu.SURF, fg=mu.MUT, wraplength=540, justify="left", anchor="w").pack(fill="x", padx=12, pady=(2, 8))
+        tk.Label(b, text=note + " · 거래량·예산·보유수량은 코드로 한 번 더 걸러낸 값입니다.", font=("Malgun Gothic", 9), bg=mu.BG, fg=mu.MUT, wraplength=560).pack(pady=(6, 0))
 
     def _reco_window(self, picks, note, prov, mu):
         self._reco_busy = False
@@ -662,6 +716,7 @@ class BDOTerminalApp:
         self.f_rng_btn = _fbtn("조건", self.range_dialog)
         self.f_hold_btn = _fbtn("보유", self.toggle_hold)
         _fbtn("✦ AI", self.show_ai_reco, "right")
+        _fbtn("✦ 매매", self.show_ai_plan, "right")
         self.f_sum = tk.Label(_fb, text="", font=("Malgun Gothic", 9, "bold"), bg=BDO_PANEL_BG, fg="#8d8a99", anchor="w", cursor="hand2")
         self.f_sum.bind("<Button-1>", lambda e: self.show_portfolio())
 
@@ -850,7 +905,7 @@ class BDOTerminalApp:
         avg = db_rec.get("avg_price", 0); qty = db_rec.get("qty", 0)
         if qty > 0:
             pnl = int(curr_p * qty * self.calculate_tax_multiplier()) - avg * qty if curr_p else 0   # 수수료(세후) 반영
-            self.lbl_my_portfolio.config(text=f"[보유 평단: {avg:,} 은화 | 수량: {qty:,} 개 | 평가손익(세후): {'+' if pnl > 0 else ''}{int(pnl):,}]",
+            self.lbl_my_portfolio.config(text=f"[보유 평단: {avg:,} 은화 | 손익분기: {self.breakeven(avg):,} | 수량: {qty:,} 개 | 평가손익(세후): {'+' if pnl > 0 else ''}{int(pnl):,}]",
                                          fg="#ffff44" if pnl >= 0 else "#8b5cf6")
         else:
             self.lbl_my_portfolio.config(text="[보유 평단: 0 은화 | 수량: 0 개]", fg="#555555")
@@ -913,6 +968,11 @@ class BDOTerminalApp:
     def _tax_changed(self):
         try: self.update_info_panel(); self.update_hold_summary()
         except Exception: pass
+
+    def breakeven(self, avg):
+        """세후(수수료 반영) 손익분기 매도가 = 평단 / 수수료 배수"""
+        import math
+        return math.ceil(avg / self.calculate_tax_multiplier()) if avg else 0
 
     def calculate_tax_multiplier(self):
         base_rate = 0.65
@@ -1178,7 +1238,7 @@ class BDOTerminalApp:
         edge_color = BDO_GOLD_DARK
         if mp > 0 and mq > 0:
             profit = int(y_p * mq * self.calculate_tax_multiplier()) - mp * mq   # 수수료(세후) 반영
-            txt += f"\n\n평단: {mp:,}\n손익(세후): {'+' if profit > 0 else ''}{int(profit):,}"
+            txt += f"\n\n평단: {mp:,}\n손익분기: {self.breakeven(mp):,}\n손익(세후): {'+' if profit > 0 else ''}{int(profit):,}"
             edge_color = "#d6ad5e" if profit > 0 else "#8b5cf6"
 
         self.annot.xy = (x_c, y_p)
