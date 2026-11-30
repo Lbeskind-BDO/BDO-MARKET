@@ -25,7 +25,7 @@ canvas{touch-action:pan-y;width:100%;height:220px;background:#1e1c22;border-radi
 <div id="dinfo" style="margin:12px 0"></div><div id="hinfo" class="card" style="display:none"></div><div id="trade"><input id="tp" type="text" inputmode="numeric" autocomplete="off" oninput="cm(this)" placeholder="가격"><input id="tq" type="text" inputmode="numeric" autocomplete="off" oninput="cm(this)" placeholder="수량"><button class="bu" onclick="doTrade('b')">매수</button><button class="se" onclick="doTrade('s')">매도</button></div><div id="tmsg" class="mut" style="min-height:18px;margin:4px 0"></div><canvas id="cv"></canvas><div id="dmsg" class="mut" style="margin-top:8px"></div></div>
 <script>
 var $=function(i){return document.getElementById(i)},LS=localStorage,CATS={1:'주무기',5:'보조무기',10:'각성무기',15:'방어구',20:'장신구',25:'재료',30:'강화 재료',35:'소비',40:'생활도구',45:'연금석',50:'마력결정',55:'외형·기타',60:'염색약',65:'탈것 용품',70:'선박',75:'마차',80:'가구·장식',85:'광명석'};
-var TABS=[['up1','급등 24h'],['dn1','급락 24h'],['up7','급등 7일'],['dn7','급락 7일'],['value','거래대금'],['volume','거래량'],['hold','💼 보유'],['mine','★ 관심'],['ai','✦ AI'],['search','검색']];
+var TABS=[['up1','급등 24h'],['dn1','급락 24h'],['up7','급등 7일'],['dn7','급락 7일'],['value','거래대금'],['volume','거래량'],['hold','💼 보유'],['mine','★ 관심'],['ai','✦ AI'],['cv','⇄ 가치변환'],['search','검색']];
 var AUTH=null,RANK=null,LATEST=null,tab='up1',cur=null,watch=[];
 try{AUTH=JSON.parse(LS.getItem('bdo_auth')||'null');watch=JSON.parse(LS.getItem('bdo_watch')||'[]')}catch(e){}
 function dev(){var d=LS.getItem('bdo_dev');if(!d){d=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()).replace(/-/g,'');LS.setItem('bdo_dev',d)}return d}
@@ -48,6 +48,7 @@ async function render(){var L=$('list');if(!AUTH)return;
  var cat=$('cat').value,rows;
  if(tab=='hold'){holdView(L,await loadLatest());return}
  if(tab=='ai'){aiView(L);return}
+ if(tab=='cv'){cvView(L,await loadLatest());return}
  if(tab=='mine'){var lt=await loadLatest(),rk={};['up1'].forEach(function(k){RANK.kinds[k].forEach(function(r){rk[r.i]=r})});rows=watch.map(function(id){return rk[id]||(lt.map[id]?{i:id,n:lt.map[id].n,c:lt.map[id].c,p:lt.map[id].p,s:lt.map[id].s,a:null,b:null}:null)}).filter(Boolean)}
  else if(tab=='search'){var q=$('q').value.trim();if(!q){L.innerHTML='<p class="mut" style="padding:14px">아이템 이름을 입력해 주세요.</p>';return}var lt=await loadLatest();rows=Object.values(lt.map).filter(function(r){return r.n.indexOf(q)>=0}).sort(function(a,b){return (b.s>0)-(a.s>0)||b.p-a.p}).slice(0,80)}
  else rows=RANK.kinds[tab];
@@ -67,6 +68,21 @@ try{if(!history.state){history.replaceState({g:1},'');history.pushState({t:tab},
 function star(){$('dstar').textContent=watch.indexOf(cur)>=0?'★':'☆'}
 function saveWatch(){LS.setItem('bdo_watch',JSON.stringify(watch));if(AUTH)fetch('/watch',{method:'POST',headers:hd(),body:JSON.stringify({ids:watch})}).catch(function(){})}
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+var CVN={44335:'응축된 벨의 마력',45332:'벨의 심장',44336:'연금석 조각',44362:'가모스의 심장',9771:'역류한 가모스의 심장',9751:'헤세드 결정',16004:'응축된 마력의 블랙스톤'},CVNUM=1;
+var CVS=[{n:'벨의 심장',how:'간이 연금',out:45332,base:[44335,1],mats:[[44336,1500]]},{n:'역류한 가모스의 심장',how:'가열',out:9771,base:[44362,1],mats:[[9751,5],[16004,3]]}];
+function cvCalc(c,lt,tm,n){var rows=[],bc=0,mc=0,miss=0,need=[[c.base[0],c.base[1]*n,'원재료']].concat(c.mats.map(function(m){return[m[0],m[1]*n,'추가 재료']}));
+ need.forEach(function(x){var m=lt.map[x[0]],pr=m?m.p:0,st=m?m.s:null,sub=pr*x[1];if(!pr)miss=1;if(x[2]=='원재료')bc+=sub;else mc+=sub;rows.push({n:CVN[x[0]],q:x[1],p:pr,sub:sub,st:st,k:x[2],sh:st!=null&&st<x[1]})});
+ var o=lt.map[c.out],op=o?o.p:0;if(!op)miss=1;var gross=op*n,net=Math.trunc(gross*tm),tot=bc+mc,h=holdOf(c.base[0]),own=null;
+ if(h.q>=c.base[1]*n&&h.a)own=net-h.a*c.base[1]*n-mc;
+ return{rows:rows,op:op,bc:bc,mc:mc,tot:tot,gross:gross,net:net,gain:gross-bc,pg:gross-tot,pr:net-tot,be:tot?Math.ceil(tot/(tm*n)):0,roi:tot?(net-tot)/tot*100:0,miss:miss,own:own,oa:h.a}}
+function cvView(L,lt){var tm=taxm(),n=Math.max(1,Math.min(parseInt(String(CVNUM).replace(/,/g,''))||1,100000));
+ var sgn=function(v){return '<b class="'+(v>0?'up':v<0?'dn':'')+'">'+(v>0?'+':'')+fmt(v)+'</b>'},ln=function(a,b,st){return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:13px'+(st||'')+'"><span>'+a+'</span><span style="text-align:right">'+b+'</span></div>'};
+ L.innerHTML='<div class="card" style="display:flex;align-items:center;gap:8px"><span class="mut">변환 횟수</span><input id="cvn" type="text" inputmode="numeric" value="'+n+'" style="width:90px" onchange="CVNUM=this.value;render()"><span class="mut" style="margin-left:auto;font-size:12px">수수료 반영률 '+tm.toFixed(5)+'</span></div>'+
+ CVS.map(function(c){var r=cvCalc(c,lt,tm,n);return '<div class="card" style="margin-top:10px"><b style="color:#f1dfa8;font-size:15px">'+c.n+'</b> <span class="mut">('+c.how+')</span><div style="margin-top:6px">'+
+  r.rows.map(function(x){return ln(x.k+': '+x.n+(x.st!=null?' <span class="mut">(재고 '+fmt(x.st)+(x.sh?' · 부족!':'')+')</span>':''),x.p?fmt(x.p)+' × '+fmt(x.q)+' = '+fmt(x.sub):'시세 없음',(x.sh||!x.p)?';color:#ff8b6b':'')}).join('')+
+  '<div style="border-top:1px solid #26232b;margin:4px 0"></div>'+ln('<b>총 원가</b>','<b>'+fmt(r.tot)+'</b>')+ln('결과: '+CVN[c.out]+' 판매가 × '+fmt(n),fmt(r.op)+' × '+fmt(n)+' = '+fmt(r.gross))+ln('세후 판매액(수수료 반영)',fmt(r.net))+
+  ln('가치 상승 (결과 − 원재료, 세전)',sgn(r.gain))+ln('추가 재료비 차감 후 순이익 (세전)',sgn(r.pg))+ln('<b>순이익 (세후)</b> <span class="mut">수익률 '+(r.roi>=0?'+':'')+r.roi.toFixed(1)+'%</span>',sgn(r.pr))+ln('손익분기 판매가 (결과 1개당, 세후)','<b style="color:#d6ad5e">'+fmt(r.be)+'</b>')+
+  (r.own!=null?ln('내 보유 원재료 평단('+fmt(r.oa)+') 기준 순이익 (세후)',sgn(r.own)):'')+(r.miss?'<div class="err" style="font-size:12px">⚠ 일부 시세가 없어 계산이 정확하지 않습니다.</div>':'')+'</div></div>'}).join('')}
 var AIR=null,AIB=false;
 function aiView(L){L.innerHTML='<div class="card"><div class="mut" style="margin-bottom:8px;line-height:1.5">거래대금·7일 급등락 후보 중 내 관심종목에 추가해 볼 만한 품목을 흑정령이 골라 줍니다. (투자 권유가 아닌 참고 의견)</div><button id="aib" class="p" onclick="aiReco()" style="width:100%">'+(AIB?'살펴보는 중...':'✦ 추천 받기')+'</button></div><div id="aiout">'+(AIR||'')+'</div>'+planCard();if(AIB)$('aib').disabled=true}
 function sg(v){return v==null?'-':(v>0?'+':'')+v.toFixed(1)+'%'}

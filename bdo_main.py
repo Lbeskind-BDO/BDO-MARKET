@@ -465,6 +465,55 @@ class BDOTerminalApp:
                 m = str(e)[:120]; self.root.after(0, lambda: (self.bs_quote_label.config(text=f"AI 추천 실패: {m}"), setattr(self, "_reco_busy", False)))
         threading.Thread(target=bg, daemon=True).start()
 
+    def show_convert(self):
+        """가치변환: 원재료(응축된 벨의 마력 등)를 사서 변환했을 때 추가 재료비까지 뺀 이익 계산"""
+        import bdo_convert as bc, bdo_market as mk
+        rows = {r["id"]: r for r in mk.rows_for(bc.all_ids())}
+        P = {i: (r["price"], r["stock"]) for i, r in rows.items()}
+        tm = self.calculate_tax_multiplier()
+        win, inner = self.popup(780, 860, "◆ 가치변환 ◆")
+        top = tk.Frame(inner, bg="#17161d"); top.pack(fill="x", padx=18, pady=(4, 2))
+        tk.Label(top, text="변환 횟수", font=("Malgun Gothic", 10), bg="#17161d", fg="#8d8a99").pack(side="left")
+        ent = tk.Entry(top, width=7, font=("Malgun Gothic", 11, "bold"), bg="#1e1c24", fg="white", insertbackground="white", relief="flat", justify="center")
+        ent.insert(0, "1"); ent.pack(side="left", padx=8, ipady=2)
+        tk.Label(top, text=f"수수료 반영률 {tm:.5f} · 시세는 거래소 최근 수집값", font=("Malgun Gothic", 9), bg="#17161d", fg="#8d8a99").pack(side="right")
+        body = tk.Frame(inner, bg="#17161d"); body.pack(fill="both", expand=True, padx=18, pady=4)
+        FN = ("Malgun Gothic", 10); FB = ("Malgun Gothic", 10, "bold")
+        def render(*_):
+            for w in body.winfo_children(): w.destroy()
+            try: n = max(1, min(int(ent.get().replace(",", "") or 1), 100000))
+            except ValueError: n = 1
+            for c in bc.CONVERSIONS:
+                hold = None
+                rec = self.local_db.get(bc.NAMES[c["base"][0]]) if isinstance(self.local_db, dict) else None
+                if isinstance(rec, dict) and rec.get("qty", 0) > 0: hold = (int(rec["qty"]), int(rec.get("avg_price", 0) or 0))
+                r = bc.compute(c, P, tm, n, hold)
+                card = tk.Frame(body, bg="#1c1916"); card.pack(fill="x", pady=5)
+                tk.Label(card, text=f"{c['name']}   ({c['how']})", font=("Malgun Gothic", 12, "bold"), bg="#1c1916", fg=BDO_GOLD_LIGHT).pack(anchor="w", padx=12, pady=(8, 2))
+                g = tk.Frame(card, bg="#1c1916"); g.pack(fill="x", padx=12)
+                g.grid_columnconfigure(0, weight=1)
+                def line(ri, a, b, fg=BDO_TEXT, font=FN):
+                    tk.Label(g, text=a, font=font, bg="#1c1916", fg=fg, anchor="w").grid(row=ri, column=0, sticky="ew", pady=1)
+                    tk.Label(g, text=b, font=font, bg="#1c1916", fg=fg, anchor="e").grid(row=ri, column=1, sticky="e", pady=1, padx=(10, 0))
+                ri = 0
+                for x in r["rows"]:
+                    warn = x["id"] in r["short"]
+                    st = "" if x["stock"] is None else f"  (재고 {x['stock']:,}{' · 부족!' if warn else ''})"
+                    nm = "시세 없음" if not x["price"] else f"{x['price']:,} × {x['qty']:,} = {x['sub']:,}"
+                    line(ri, f"{x['kind']}: {x['name']}{st}", nm, "#ff8b6b" if warn or not x["price"] else BDO_TEXT); ri += 1
+                line(ri, "총 원가", f"{r['total']:,}", font=FB); ri += 1
+                line(ri, f"결과: {r['out_name']} 판매가 × {n:,}", f"{r['out_price']:,} × {n:,} = {r['gross']:,}"); ri += 1
+                line(ri, "세후 판매액(수수료 반영)", f"{r['net']:,}"); ri += 1
+                line(ri, "가치 상승 (결과 − 원재료, 세전)", f"{r['gain']:+,}", C_UP if r["gain"] > 0 else C_DN); ri += 1
+                line(ri, "추가 재료비 차감 후 순이익 (세전)", f"{r['profit_gross']:+,}", C_UP if r["profit_gross"] > 0 else C_DN); ri += 1
+                line(ri, f"순이익 (세후)  수익률 {r['roi']:+.1f}%", f"{r['profit']:+,}", C_UP if r["profit"] > 0 else C_DN, FB); ri += 1
+                line(ri, "손익분기 판매가 (결과 1개당, 세후)", f"{r['be']:,}", "#d6ad5e"); ri += 1
+                if r["own"]: line(ri, f"내 보유 원재료 평단({r['own']['avg']:,}) 기준 순이익 (세후)", f"{r['own']['profit']:+,}", C_UP if r["own"]["profit"] > 0 else C_DN); ri += 1
+                if r["missing"]: tk.Label(card, text="⚠ 일부 시세가 없어 계산이 정확하지 않습니다.", font=("Malgun Gothic", 9), bg="#1c1916", fg="#ff8b6b").pack(anchor="w", padx=12)
+                tk.Frame(card, bg="#1c1916", height=8).pack()
+        tk.Button(top, text="계산", command=render, bg="#8b5cf6", fg="white", relief="flat", font=("Malgun Gothic", 10, "bold"), padx=12, cursor="hand2").pack(side="left")
+        ent.bind("<Return>", render); render()
+
     def show_ai_plan(self):
         """관심종목 매매 제안: 3개월 추이 + 보유 + (저장된) 연구소 소식 -> 무엇을/얼마나/얼마에"""
         if getattr(self, "_plan_busy", False): return
@@ -717,6 +766,7 @@ class BDOTerminalApp:
         self.f_hold_btn = _fbtn("보유", self.toggle_hold)
         _fbtn("✦ AI", self.show_ai_reco, "right")
         _fbtn("✦ 매매", self.show_ai_plan, "right")
+        _fbtn("⇄ 가치변환", self.show_convert, "right")
         self.f_sum = tk.Label(_fb, text="", font=("Malgun Gothic", 9, "bold"), bg=BDO_PANEL_BG, fg="#8d8a99", anchor="w", cursor="hand2")
         self.f_sum.bind("<Button-1>", lambda e: self.show_portfolio())
 
