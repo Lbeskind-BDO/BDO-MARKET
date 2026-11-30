@@ -86,15 +86,31 @@ def gate(root_factory=None):
 def _ask_code():
     import tkinter as tk
     BG, PANEL, GOLD, PURPLE = "#11100f", "#1c1916", "#e8d0a9", "#8c52ff"
-    win = tk.Tk(); win.title("BDO 흑정령의 암시장 - 초대코드"); win.configure(bg=BG); win.geometry(f"{S(440)}x{S(270)}"); win.resizable(False, False)
-    win.eval("tk::PlaceWindow . center")
+    win = tk.Tk(); win.title("BDO 흑정령의 암시장 - 초대코드"); win.configure(bg="#2a2832"); win.geometry(f"{S(440)}x{S(290)}"); win.resizable(False, False)
+    win.eval("tk::PlaceWindow . center"); win.overrideredirect(True)          # 앱 본체와 같은 프레임리스 둥근 창
+    outer = tk.Frame(win, bg=BG); outer.pack(fill="both", expand=True, padx=1, pady=1)
+    bar = tk.Frame(outer, bg=BG); bar.pack(fill="x")
+    tk.Label(bar, text="BDO 흑정령의 암시장", font=("Malgun Gothic", 9), bg=BG, fg="#8d8a99").pack(side="left", padx=12, pady=8)
+    xb = tk.Label(bar, text="✕", font=("Malgun Gothic", 11), bg=BG, fg="#8d8a99", cursor="hand2", padx=12); xb.pack(side="right")
+    xb.bind("<Button-1>", lambda e: win.destroy()); xb.bind("<Enter>", lambda e: xb.config(fg="white")); xb.bind("<Leave>", lambda e: xb.config(fg="#8d8a99"))
+    _d = {}
+    bar.bind("<ButtonPress-1>", lambda e: _d.update(x=e.x_root - win.winfo_x(), y=e.y_root - win.winfo_y()))
+    bar.bind("<B1-Motion>", lambda e: win.geometry(f"+{e.x_root - _d['x']}+{e.y_root - _d['y']}"))
+    body = outer
     result = {"ok": False}
-    tk.Label(win, text="◆ 초대코드 입력", font=("Malgun Gothic", 15, "bold"), bg=BG, fg=GOLD).pack(pady=(22, 4))
-    tk.Label(win, text="받으신 초대코드를 입력하세요.\n같은 기기에서는 다시 설치해도 횟수가 줄지 않습니다.", font=("Malgun Gothic", 10), bg=BG, fg="#aaaaaa", justify="center").pack()
-    ent = tk.Entry(win, font=("Consolas", 16, "bold"), justify="center", bg=PANEL, fg="white", insertbackground="white", relief="flat", highlightbackground="#3a3126", highlightthickness=1, width=16)
-    ent.pack(pady=14, ipady=4); ent.focus_set()
-    msg = tk.Label(win, text="", font=("Malgun Gothic", 10), bg=BG, fg="#ff6b6b", wraplength=380); msg.pack()
-    btn = tk.Button(win, text="인증", font=("Malgun Gothic", 11, "bold"), bg=PURPLE, fg="white", relief="flat", width=12, cursor="hand2"); btn.pack(pady=8)
+    tk.Label(body, text="◆ 초대코드 입력", font=("Malgun Gothic", 15, "bold"), bg=BG, fg=GOLD).pack(pady=(22, 4))
+    tk.Label(body, text="받으신 초대코드를 입력하세요.\n같은 기기에서는 다시 설치해도 횟수가 줄지 않습니다.", font=("Malgun Gothic", 10), bg=BG, fg="#aaaaaa", justify="center").pack()
+    def _rnd():
+        try:
+            import ctypes
+            win.update_idletasks(); h = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+            rg = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, win.winfo_width() + 1, win.winfo_height() + 1, S(24), S(24)); ctypes.windll.user32.SetWindowRgn(h, rg, True)
+        except Exception: pass
+    win.after(50, _rnd)
+    ent = tk.Entry(body, font=("Consolas", 16, "bold"), justify="center", bg=PANEL, fg="white", insertbackground="white", relief="flat", highlightbackground="#3a3126", highlightthickness=1, width=16)
+    ent.pack(pady=14, ipady=4); win.after(150, ent.focus_force)
+    msg = tk.Label(body, text="", font=("Malgun Gothic", 10), bg=BG, fg="#ff6b6b", wraplength=380); msg.pack()
+    btn = tk.Button(body, text="인증", font=("Malgun Gothic", 11, "bold"), bg=PURPLE, fg="white", relief="flat", width=12, cursor="hand2"); btn.pack(pady=8)
     tgb = []
     def go(*_):
         code = ent.get().strip()
@@ -109,8 +125,8 @@ def _ask_code():
                 def _tg():
                     t = urllib.parse.quote(f"[BDO 암시장] 기기 한도 상향 요청\n초대코드: {code}\n기기: {(platform.node() or socket.gethostname())[:40]}")
                     webbrowser.open(f"https://t.me/{TG_USER}?text={t}")
-                tgb.append(tk.Button(win, text="텔레그램으로 한도 상향 요청", font=("Malgun Gothic", 10, "bold"), bg="#2a6fb0", fg="white", relief="flat", cursor="hand2", command=_tg)); tgb[0].pack(pady=2)
-                win.geometry(f"{S(440)}x{S(340)}")
+                tgb.append(tk.Button(body, text="텔레그램으로 한도 상향 요청", font=("Malgun Gothic", 10, "bold"), bg="#2a6fb0", fg="white", relief="flat", cursor="hand2", command=_tg)); tgb[0].pack(pady=2)
+                win.geometry(f"{S(440)}x{S(360)}"); win.after(30, _rnd)
         except PermissionError as e: msg.config(text=str(e), fg="#ff6b6b"); btn.config(state="normal", text="인증")
         except Exception: msg.config(text="서버에 연결하지 못했습니다. 인터넷을 확인하세요.", fg="#ff6b6b"); btn.config(state="normal", text="인증")
     btn.config(command=go); ent.bind("<Return>", go)

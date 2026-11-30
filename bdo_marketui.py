@@ -144,6 +144,20 @@ def commas(ent):
     ent.bind("<KeyRelease>", fix, add="+"); ent.bind("<FocusOut>", fix, add="+")
     return ent
 
+def hint(ent, text):
+    """입력칸이 비어 있을 때만 흐린 안내 글자를 칸 안에 보여준다 (textvariable 값에 섞이지 않음)"""
+    lb = tk.Label(ent, text=text, font=ent.cget("font"), bg=ent.cget("bg"), fg="#6f6b7d", anchor="w", cursor="xterm", bd=0, padx=0, pady=0, highlightthickness=0)
+    lb.bind("<Button-1>", lambda e: ent.focus_set())
+    def upd():
+        try:
+            if not ent.winfo_exists(): return
+            show = not ent.get() and ent.focus_get() is not ent
+            if show: lb.place(x=6, rely=0.5, anchor="w")
+            else: lb.place_forget()
+            ent.after(200, upd)
+        except Exception: pass
+    upd(); return ent
+
 def tip(w, text, delay=450):
     """버튼/라벨에 마우스를 올리면 잠시 뒤 뜨는 다크 툴팁. text는 문자열 또는 문자열을 돌려주는 함수. 모니터 가장자리에서는 안쪽으로 밀어 준다."""
     st = {"job": None, "win": None}

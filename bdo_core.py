@@ -39,7 +39,7 @@ POOL_ITEMS = {
     "마력의 파편": 4918, "카부아의 파편": 59881, "고어로 기록된 두루마리": 40228,
     "숲의 진노": 4917, "봉인된 검은 마력의 수정": 768160,
     "고대 유적의 결정 조각": 40218, "금기의 서": 40220,
-    "응축된 마력의 블랙스톤 (무기)": 16004,
+    "응축된 마력의 블랙스톤": 16004,
 }
 
 # ---------------------------------------------------------------- 로그
@@ -105,7 +105,12 @@ def mutate_cfg(fn):
 def get_watch_items():
     """이름->ID (저장 순서 유지). cfg['watch'] 가 감시 목록의 유일한 원본. 최초 1회 기존(고정+풀+추가-삭제) 목록으로 이관."""
     cfg = load_cfg()
-    if isinstance(cfg.get("watch"), dict) and cfg["watch"]: return dict(cfg["watch"])
+    if isinstance(cfg.get("watch"), dict) and cfg["watch"]:
+        w = dict(cfg["watch"]); _old, _new = "응축된 마력의 블랙스톤 (무기)", "응축된 마력의 블랙스톤"      # 무기/방어구 통합 → 이름 정리
+        if _old in w:
+            w = {(_new if k == _old else k): v for k, v in w.items()}
+            mutate_cfg(lambda c: c.__setitem__("watch", dict(w)))
+        return w
     items = {**FIXED_ITEMS, **POOL_ITEMS, **cfg.get("custom_items", {})}
     for n in cfg.get("removed_items", []): items.pop(n, None)
     mutate_cfg(lambda c: c.setdefault("watch", dict(items)) if not c.get("watch") else None)
@@ -300,6 +305,9 @@ def _migrate(raw):
 def load_db():
     raw = _read_json(DB_PATH, {})
     db = _migrate(raw)
+    _old = "응축된 마력의 블랙스톤 (무기)"                      # 무기/방어구 통합 → 이름에서 (무기) 제거
+    if _old in db:
+        v = db.pop(_old); db.setdefault("응축된 마력의 블랙스톤", v)
     for k, v in db.items():
         if not k.startswith("_"): _fix_rec(v)
     return db

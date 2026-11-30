@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
+import tkinter.font as tkfont
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import matplotlib.font_manager as fm
@@ -342,7 +343,7 @@ class BDOTerminalApp:
     def _sync_filter_ui(self):
         nm = dict((v, l) for l, v in self.SORTS)[self.f_sort]
         self.f_sort_btn.config(text=f"{nm} ▾")
-        self.f_dir_btn.config(text="↓" if self.f_desc else "↑")
+        self.f_dir_btn.config(text="↓" if self.f_desc else "↑", fg="#5d5a68" if self.f_sort == "def" else BDO_GOLD_LIGHT)
         self.f_rng_btn.config(fg="#a78bfa" if self.f_rng else BDO_GOLD_LIGHT, text=f"조건{'●' if self.f_rng else ''}")
         self.f_hold_btn.config(fg="#a78bfa" if self.f_hold else BDO_GOLD_LIGHT, text=f"보유{'●' if self.f_hold else ''}")
 
@@ -405,7 +406,7 @@ class BDOTerminalApp:
         g.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
         cv.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
         FN = ("Malgun Gothic", 12); FH = ("Malgun Gothic", 11, "bold")
-        heads = [("종목", "w", 3), ("수량", "e", 1), ("평단", "e", 2), ("손익분기", "e", 2), ("현재가", "e", 2), ("평가손익", "e", 2), ("수익률", "e", 1)]
+        heads = [("종목", "w", 5), ("수량", "e", 2), ("평단", "e", 4), ("손익분기", "e", 4), ("현재가", "e", 4), ("평가손익", "e", 4), ("수익률", "e", 3)]
         for ci, (h, a, wt) in enumerate(heads):
             g.grid_columnconfigure(ci, weight=wt, uniform="pf")
             tk.Label(g, text=h, font=FH, bg=_mu.SURF, fg=BDO_GOLD_LIGHT, anchor=a).grid(row=0, column=ci, sticky="ew", padx=10, pady=(8, 6))
@@ -431,7 +432,7 @@ class BDOTerminalApp:
         self.f_desc = not self.f_desc; self._sync_filter_ui(); self.rebuild_list_keep()
 
     def range_dialog(self):
-        rows = [("price", "현재가 (은화)", "예) 최소 1000000 → 100만 이상"), ("d1", "24시간 변동 (%)", "예) 최소 3 → 3% 이상 오른 것"), ("d7", "7일 변동 (%)", "예) 최대 -5 → 5% 넘게 떨어진 것"), ("stock", "거래소 재고 (개)", "예) 최대 100 → 재고 100개 이하"), ("value", "일 거래대금 (억)", "예) 최소 10 → 10억 이상")]
+        rows = [("price", "현재가 (은화)", "예) 최소 1,000,000 → 100만 이상"), ("d1", "24시간 변동 (%)", "예) 최소 3 → 3% 이상 오른 것"), ("d7", "7일 변동 (%)", "예) 최대 -5 → 5% 넘게 떨어진 것"), ("stock", "거래소 재고 (개)", "예) 최대 100 → 재고 100개 이하"), ("value", "일 거래대금 (억)", "예) 최소 10 → 10억 이상")]
         w, bd = self.popup(520, 470, "관심종목 조건")
         P = _mu.BG
         tk.Label(bd, text="보고 싶은 범위만 입력하세요. 최소·최대 중 한쪽만 써도 되고, 비워 두면 제한이 없습니다.", font=("Malgun Gothic", 9), bg=P, fg=_mu.MUT, wraplength=470, justify="left").pack(anchor="w", padx=22, pady=(4, 8))
@@ -862,7 +863,7 @@ class BDOTerminalApp:
             w.bind("<ButtonPress-1>", self.start_move)
             w.bind("<B1-Motion>", self.do_move)
 
-        self.ticker_canvas = tk.Canvas(self.main_container, height=28, bg="#111016", highlightthickness=0)
+        self.ticker_canvas = tk.Canvas(self.main_container, height=36, bg="#111016", highlightthickness=0)
         self.ticker_canvas.pack(side="bottom", fill="x", pady=0)
         self.ticker_text = self.ticker_canvas.create_text(1450, 14, text="📡 시세 불러오는 중...", fill=BDO_GOLD_LIGHT, font=("Malgun Gothic", 11, "bold"), anchor="w", tags="ticker")
         self.ticker_x = 1450
@@ -911,9 +912,9 @@ class BDOTerminalApp:
         self.f_sort, self.f_desc, self.f_rng, self._f_job, self._reco_busy, self.f_hold = "def", True, {}, None, False, False
         self.f_q = tk.StringVar(value="")
         _fb = tk.Frame(self.list_panel, bg=BDO_PANEL_BG); _fb.pack(fill="x", padx=12, pady=(0, 6))
-        _eb = tk.Frame(_fb, bg="#17161d", highlightthickness=1, highlightbackground=BDO_BORDER, highlightcolor="#8b5cf6"); _eb.pack(fill="x")
-        tk.Label(_eb, text="🔍", font=("Malgun Gothic", 9), bg="#17161d", fg="#8d8a99").pack(side="left", padx=(6, 0))
-        tk.Entry(_eb, textvariable=self.f_q, font=("Malgun Gothic", 10), bg="#17161d", fg=BDO_TEXT, insertbackground=BDO_TEXT, relief="flat", bd=0).pack(side="left", fill="x", expand=True, padx=4, pady=4)
+        _ebc = RCard(_fb, "#17161d", BDO_PANEL_BG, 10); _ebc.pack(fill="x"); _eb = _ebc.inner
+        tk.Label(_eb, text="⌕", font=("Malgun Gothic", 13), bg="#17161d", fg="#8d8a99").pack(side="left", padx=(6, 0))
+        _mu.hint(tk.Entry(_eb, textvariable=self.f_q, font=("Malgun Gothic", 10), bg="#17161d", fg=BDO_TEXT, insertbackground=BDO_TEXT, relief="flat", bd=0), "종목 검색").pack(side="left", fill="x", expand=True, padx=4, pady=3)
         self.f_q.trace_add("write", lambda *a: self._filt_later())
         _fr = tk.Frame(_fb, bg=BDO_PANEL_BG); _fr.pack(fill="x", pady=(5, 0))
         def _fbtn(txt, cmd, side="left", tip=None):
@@ -923,7 +924,7 @@ class BDOTerminalApp:
             if tip: _mu.tip(b, tip)
             return b
         self.f_sort_btn = _fbtn("기본 ▾", self.sort_menu, tip="정렬 기준을 고릅니다 (기본 · 현재가 · 24시간 · 7일 · 재고 · 거래대금)")
-        self.f_dir_btn = _fbtn("↓", self.toggle_dir, tip="정렬 방향을 바꿉니다 (내림차순 ↔ 오름차순)")
+        self.f_dir_btn = _fbtn("↓", self.toggle_dir, tip="정렬 방향 (내림차순 ↔ 오름차순) — '기본'이 아닌 정렬 기준을 고르면 사용할 수 있습니다")
         self.f_rng_btn = _fbtn("조건", self.range_dialog, tip="현재가·변동률·재고·거래대금 범위로 관심종목을 걸러냅니다")
         self.f_hold_btn = _fbtn("보유", self.toggle_hold, tip="내가 보유 중인 종목만 모아 봅니다 (다시 누르면 해제)")
         _fbtn("✦ AI", self.show_ai_menu, "right", tip="AI 도우미 — 관심종목 추천 또는 매매 제안을 고를 수 있습니다")
@@ -1018,7 +1019,7 @@ class BDOTerminalApp:
                 card.grid_columnconfigure(c, weight=(0 if (n == 3 and c == 0) else 1) if c < n else 0, uniform="")
         card.bind("<Configure>", relayout)
         def ent(parent, var, w, font=11):
-            e = tk.Entry(parent, textvariable=var, width=w, bg="#17161d", fg=BDO_GOLD_LIGHT, font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground=BDO_BORDER, highlightthickness=1)
+            e = tk.Entry(parent, textvariable=var, width=w, bg="#312e3b", fg="white", font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground="#4a4658", highlightcolor="#8b5cf6", highlightthickness=1)
             return e
         def btn(parent, text, cmd, bg, fg="white"):
             l = tk.Label(parent, text=text, font=("Malgun Gothic", 10, "bold"), bg=bg, fg=fg, padx=14, pady=4, cursor="hand2"); l.bind("<Button-1>", lambda e: cmd())
@@ -1026,22 +1027,23 @@ class BDOTerminalApp:
             return l
         r = sec("밸류 패키지")
         tk.Checkbutton(r, text="적용", variable=self.vp_var, bg=C2, fg=BDO_TEXT, selectcolor="#17161d", activebackground=C2, activeforeground="white", font=("Malgun Gothic", 10)).pack(side="left", padx=(0, 4))
+        tk.Label(r, text="가문 명성", font=("Malgun Gothic", 9), bg=C2, fg=MUTC).pack(side="left", padx=(2, 4))
         self.fame_combo = ttk.Combobox(r, textvariable=self.fame_var, values=["1000 미만", "1000~3999", "4000~6999", "7000 이상"], state="readonly", width=9, style="Dark.TCombobox", font=("Malgun Gothic", 10))
         self.fame_combo.pack(side="left")
         _cvb = btn(r, "⇄ 가치변환", self.convert_current, "#4a3a78"); _cvb.pack(side="left", padx=(8, 0))
         _mu.tip(_cvb, "지금 선택한 종목이 보유 중인 변환 재료면 바로 가치변환, 아니면 가치변환 리스트를 엽니다")
-        _mu.tip(self.fame_combo, "가문 명성 구간(수수료 계산에 반영)")
+        _mu.tip(self.fame_combo, "가문 명성 수치 구간 — 거래소 수수료 우대(1000~3999 +0.5%, 4000~6999 +1%, 7000 이상 +1.5%)가 세후 계산에 반영됩니다")
         _mu.tip(r.winfo_children()[0], "밸류 패키지 사용 중이면 체크하세요 — 세후 손익·손익분기 계산에 반영됩니다")
         r = sec("내 거래 기록")
         tk.Label(r, text="매수가", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
-        self.entry_price = ent(r, self.price_var, 11); self.entry_price.pack(side="left", padx=(4, 8), ipady=2)
+        self.entry_price = _mu.hint(ent(r, self.price_var, 11), "가격"); self.entry_price.pack(side="left", padx=(4, 8), ipady=2)
         tk.Label(r, text="수량", font=("Malgun Gothic", 10), bg=C2, fg=BDO_TEXT).pack(side="left")
-        self.entry_qty = ent(r, self.qty_var, 6); self.entry_qty.pack(side="left", padx=(4, 10), ipady=2)
+        self.entry_qty = _mu.hint(ent(r, self.qty_var, 6), "개수"); self.entry_qty.pack(side="left", padx=(4, 10), ipady=2)
         btn(r, "매수", self.apply_purchase, "#2f2c38").pack(side="left", padx=(0, 4)); btn(r, "매도", self.show_sell_confirm_dialog, "#5c2e2e").pack(side="left")
         r = sec("가격 알림")
         self.lbl_alert = tk.Label(r, text="🔔 알림 없음", font=("Malgun Gothic", 10, "bold"), bg=C2, fg="#666666"); self.lbl_alert.pack(side="left", padx=(0, 8))
         self.alert_price_var = tk.StringVar(); self.alert_op_var = tk.StringVar(value="이상")
-        _mu.commas(ent(r, self.alert_price_var, 9, 10)).pack(side="left", ipady=2)
+        _mu.commas(_mu.hint(ent(r, self.alert_price_var, 9, 10), "목표 가격")).pack(side="left", ipady=2)
         ttk.Combobox(r, textvariable=self.alert_op_var, values=["이상", "이하"], state="readonly", width=4, style="Dark.TCombobox", font=("Malgun Gothic", 10)).pack(side="left", padx=(4, 8))
         btn(r, "설정", self.set_alert, "#2f2c38").pack(side="left", padx=(0, 4)); btn(r, "해제", self.clear_alert, "#2a2832", BDO_TEXT).pack(side="left")
         tk.Frame(self.chart_panel, bg=BDO_BORDER, height=1).pack(fill="x", padx=5)
@@ -1157,6 +1159,20 @@ class BDOTerminalApp:
             chg_lbl = tk.Label(row_frame, text=chg_txt, font=("Malgun Gothic", 10, "bold"), bg="#1a1a1a", fg=chg_col)
             chg_lbl.pack(side="right", padx=8)
             text_lbl.pack_forget(); text_lbl.config(anchor="w"); text_lbl.pack(side="left", fill="x", expand=True)      # 값이 항상 보이도록 이름이 남는 공간만 쓴다
+            _full = text_lbl.cget("text"); _fnt = tkfont.Font(font=text_lbl.cget("font"))
+            def _fit(e, l=text_lbl, full=_full, f=_fnt):
+                avail = e.width - 6
+                if f.measure(full) <= avail: t = full
+                else:
+                    lo, hi = 1, len(full)
+                    while lo < hi:
+                        mid = (lo + hi + 1) // 2
+                        if f.measure(full[:mid] + "…") <= avail: lo = mid
+                        else: hi = mid - 1
+                    t = full[:lo] + "…"
+                if l.cget("text") != t: l.config(text=t)
+            text_lbl.bind("<Configure>", _fit)
+            if _fnt.measure(_full) > S(230): _mu.tip(text_lbl, item_name)
             for w in (row_frame, icon_lbl, text_lbl, chg_lbl):
                 w.bind("<Button-1>", lambda e, n=item_name: self.select_item(n))
                 w.bind("<Button-3>", lambda e, n=item_name: self.item_context_menu(e, n))
@@ -1613,11 +1629,9 @@ class BDOTerminalApp:
                     msg = str(e)[:100]; self.root.after(0, lambda: (b.config(text="업데이트 실패", state=tk.NORMAL), _mu.info(self.root, "업데이트 실패", msg))); return
                 self.root.after(0, lambda: bdo_update.install_and_exit(path, self.root))
             threading.Thread(target=bg, daemon=True).start()
-        b = tk.Button(self.hdr_actions, text=f"새 버전 {info['version']}", font=("Malgun Gothic", 9, "bold"), bg="#8b5cf6", fg="white", relief="flat", cursor="hand2", command=go)
+        b = tk.Button(self.api_frame, text=f"⬆ 새 버전 {info['version']}", font=("Malgun Gothic", 9, "bold"), bg="#2a2832", fg=BDO_GOLD_LIGHT, activebackground="#3a3746", activeforeground="white", relief="flat", bd=0, padx=10, pady=2, cursor="hand2", command=go)
         _mu.tip(b, "새 버전을 내려받아 설치하고 앱을 다시 시작합니다")
-        _k = self.hdr_actions.winfo_children()
-        if _k: b.pack(side="left", padx=(0, 6), before=_k[0])
-        else: b.pack(side="left")
+        b.pack(side="right", padx=(0, 6))       # 기간 선택 줄과 섞이지 않게 상단 상태 표시줄로 이동
 
     def show_market_window(self, tab="up1"):
         import bdo_marketui
@@ -1626,16 +1640,17 @@ class BDOTerminalApp:
     def show_add_dialog(self):
         win, inner = self.popup(440, 470, "◆ 감시 종목 추가 ◆")
         tk.Label(inner, text="아이템 이름 또는 ID를 입력하고 Enter", font=("Malgun Gothic", 10), bg=_mu.BG, fg=BDO_TEXT).pack(pady=(10, 2))
-        ent = tk.Entry(inner, bg=_mu.SURF, fg="white", insertbackground="white", relief="flat", font=("Malgun Gothic", 12), highlightbackground=BDO_BORDER, highlightthickness=1)
-        ent.pack(fill="x", padx=20, pady=4); ent.focus_set()
+        ent = tk.Entry(inner, bg="#312e3b", fg="white", insertbackground="white", relief="flat", font=("Malgun Gothic", 12), highlightbackground="#4a4658", highlightcolor="#8b5cf6", highlightthickness=1)
+        ent.pack(fill="x", padx=20, pady=4, ipady=3); ent.focus_set(); _mu.hint(ent, "예) 기억의 파편  /  44195")
         lb = tk.Listbox(inner, bg=_mu.SURF, fg=BDO_GOLD_LIGHT, selectbackground="#2f2c38", selectforeground="white", height=10, relief="flat", font=("Malgun Gothic", 11), highlightthickness=0)
         lb.pack(fill="both", expand=True, padx=20, pady=6)
+        _empty = tk.Label(lb, text="⌕\n\n이름이나 ID를 입력하고 Enter를 누르면\n검색 결과가 여기에 나타납니다", font=("Malgun Gothic", 10), bg=_mu.SURF, fg="#6f6b7d", justify="center"); _empty.place(relx=.5, rely=.5, anchor="center")
         info = tk.Label(inner, text="", font=("Malgun Gothic", 10), bg=_mu.BG, fg="#aaaaaa", wraplength=390, justify="left"); info.pack(padx=20, anchor="w")
         res = []
         def alive(): return win.winfo_exists()
         def show(rows):
             if not alive(): return
-            res[:] = rows; lb.delete(0, tk.END)
+            res[:] = rows; lb.delete(0, tk.END); _empty.place_forget()
             for i, n in rows: lb.insert(tk.END, f"{n}   (ID {i})")
             info.config(text=f"{len(rows)}건" if rows else "검색 결과가 없습니다.")
         def do_search(*_):
@@ -1696,10 +1711,12 @@ class BDOTerminalApp:
 
     def show_trade_log(self):
         win, inner = self.popup(560, 460, f"◆ 거래 내역 - {self.current_item} ◆")
+        logs = list(reversed(self.rec().get("trade_log", [])))[:60]
+        if not logs:
+            tk.Label(inner, text="🗒\n\n아직 거래 내역이 없습니다\n매수·매도·가치변환을 기록하면 여기에 쌓입니다", font=("Malgun Gothic", 11), bg=_mu.BG, fg=_mu.MUT, justify="center").pack(expand=True)
+            return
         txt = tk.Text(inner, bg=_mu.SURF, fg=BDO_TEXT, relief="flat", font=("Malgun Gothic", 11), height=14, highlightthickness=0, wrap="none")
         txt.pack(fill="both", expand=True, padx=15, pady=8)
-        logs = list(reversed(self.rec().get("trade_log", [])))[:60]
-        if not logs: txt.insert(tk.END, "거래 내역이 없습니다.")
         for t in logs:
             if t.get("conv"): txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  가치변환 {'투입' if t.get('type') == 'sell' else '획득'}  {t['qty']:,}개 @ {t['price']:,}\n")
             elif t.get("type") == "buy": txt.insert(tk.END, f"{t['t'].replace('T', ' ')}  매수  {t['qty']:,}개 @ {t['price']:,}\n")

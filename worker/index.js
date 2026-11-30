@@ -43,7 +43,7 @@ async function verify(env, code, device, token) {
 }
 
 
-const BUILD = "1.3.0-13";
+const BUILD = "1.3.0-14";
 const KST = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const AR = "https://api.arsha.io";
 const getJ = async (env, k) => { const t = await env.MK.get(k); return t ? JSON.parse(t) : null; };
@@ -96,7 +96,8 @@ async function buildRank(env, rows, ts, days) {
   const spec = { up1: ["a", 1], dn1: ["a", 0], up7: ["b", 1], dn7: ["b", 0], value: ["w", 1], volume: ["v", 1] };
   const res = {};
   for (const [k, [f, desc]] of Object.entries(spec)) {
-    const a = out.filter(x => x[f] != null).sort((x, y) => desc ? y[f] - x[f] : x[f] - y[f]).slice(0, 300);
+    const liq = (f === "a" || f === "b");           // 급등·급락은 일 거래대금 1천만 미만(사실상 거래 없음)은 순위에서 제외
+    const a = out.filter(x => x[f] != null && (!liq || (x.w || 0) >= 1e7)).sort((x, y) => desc ? y[f] - x[f] : x[f] - y[f]).slice(0, 300);
     res[k] = a;
   }
   await env.MK.put("rank", JSON.stringify({ ts, kinds: res }));
