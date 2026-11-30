@@ -1018,13 +1018,19 @@ class BDOTerminalApp:
             if W < 50: return
             card.update_idletasks()
             need = sum(f.winfo_reqwidth() for f in secs) + 8 * (len(secs) - 1)
-            n = len(secs) if W >= need else 3 if W >= 900 else 2 if W >= 600 else 1
             for f in secs: f.grid_forget()
             for c in range(8): card.grid_columnconfigure(c, weight=0, uniform="")
-            for i, f in enumerate(secs):
-                rr_, cc = i // n, i % n
-                f.grid(row=rr_, column=cc, sticky="nsew", padx=(0 if cc == 0 else 8, 0), pady=(0 if rr_ == 0 else 8, 0))
-            for c in range(n): card.grid_columnconfigure(c, weight=(1 if n < len(secs) or c >= len(secs) - 2 else 0))
+            if W >= need:           # 한 줄: 작은 카드는 내용 폭, 남는 폭은 마지막 두 카드가 나눠 가짐
+                for i, f in enumerate(secs): f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
+                for c in range(len(secs)): card.grid_columnconfigure(c, weight=(1 if c >= len(secs) - 2 else 0))
+            elif W >= 600:          # 두 줄: 윗줄 설정 카드 4개, 아랫줄 거래 기록 / 가격 알림
+                for i, f in enumerate(secs):
+                    if i < 4: f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
+                    else: f.grid(row=1, column=0 if i == 4 else 2, columnspan=2, sticky="nsew", padx=(0 if i == 4 else 8, 0), pady=(8, 0))
+                for c in range(4): card.grid_columnconfigure(c, weight=1, uniform="q")
+            else:
+                for i, f in enumerate(secs): f.grid(row=i, column=0, sticky="nsew", pady=(0 if i == 0 else 8, 0))
+                card.grid_columnconfigure(0, weight=1)
         card.bind("<Configure>", relayout)
         def ent(parent, var, w, font=11):
             e = tk.Entry(parent, textvariable=var, width=w, bg="#312e3b", fg="white", font=("Malgun Gothic", font, "bold"), insertbackground="white", relief="flat", highlightbackground="#4a4658", highlightcolor="#8b5cf6", highlightthickness=1)
