@@ -25,6 +25,11 @@ def device_id():
 def _api():
     return (core.load_cfg().get("api_base") or ver.API_BASE).rstrip("/")
 
+class LimitError(PermissionError):
+    """기기 한도 초과(서버 409)"""
+
+TG_USER = "lunarhaloLIB"
+
 def _post(path, payload, headers=None, timeout=15):
     req = urllib.request.Request(_api() + path, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json", "User-Agent": "BDOMarket/" + ver.VERSION, **(headers or {})})
     try:
@@ -32,7 +37,7 @@ def _post(path, payload, headers=None, timeout=15):
     except urllib.error.HTTPError as e:
         try: msg = json.loads(e.read().decode()).get("error", "")
         except Exception: msg = ""
-        raise PermissionError(msg or f"HTTP {e.code}")
+        raise (LimitError if e.code == 409 else PermissionError)(msg or f"HTTP {e.code}")
 
 def load():
     try: return json.load(open(LIC_PATH, encoding="utf-8"))
@@ -90,12 +95,22 @@ def _ask_code():
     ent.pack(pady=14, ipady=4); ent.focus_set()
     msg = tk.Label(win, text="", font=("Malgun Gothic", 10), bg=BG, fg="#ff6b6b", wraplength=380); msg.pack()
     btn = tk.Button(win, text="인증", font=("Malgun Gothic", 11, "bold"), bg=PURPLE, fg="white", relief="flat", width=12, cursor="hand2"); btn.pack(pady=8)
+    tgb = []
     def go(*_):
         code = ent.get().strip()
         if not code: return
         btn.config(state="disabled", text="확인 중..."); msg.config(text="", fg="#aaaaaa"); win.update_idletasks()
         try:
             activate(code); result["ok"] = True; win.destroy()
+        except LimitError as e:
+            msg.config(text=str(e) + "\n한도를 늘리려면 텔레그램으로 요청해 주세요.", fg="#ff6b6b"); btn.config(state="normal", text="인증")
+            if not tgb:
+                import urllib.parse, webbrowser
+                def _tg():
+                    t = urllib.parse.quote(f"[BDO 암시장] 기기 한도 상향 요청\n초대코드: {code}\n기기: {(platform.node() or socket.gethostname())[:40]}")
+                    webbrowser.open(f"https://t.me/{TG_USER}?text={t}")
+                tgb.append(tk.Button(win, text="텔레그램으로 한도 상향 요청", font=("Malgun Gothic", 10, "bold"), bg="#2a6fb0", fg="white", relief="flat", cursor="hand2", command=_tg)); tgb[0].pack(pady=2)
+                win.geometry(f"{S(440)}x{S(340)}")
         except PermissionError as e: msg.config(text=str(e), fg="#ff6b6b"); btn.config(state="normal", text="인증")
         except Exception: msg.config(text="서버에 연결하지 못했습니다. 인터넷을 확인하세요.", fg="#ff6b6b"); btn.config(state="normal", text="인증")
     btn.config(command=go); ent.bind("<Return>", go)
