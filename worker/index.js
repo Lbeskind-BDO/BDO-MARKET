@@ -43,7 +43,9 @@ async function verify(env, code, device, token) {
 }
 
 
-const BUILD = "1.3.0-15";
+const AI_BOT = /(GPTBot|ChatGPT|OAI-SearchBot|ClaudeBot|Claude-Web|anthropic|PerplexityBot|Perplexity|CCBot|Google-Extended|GoogleOther|Googlebot|Bingbot|Amazonbot|Applebot|Bytespider|ByteDance|Meta-External|FacebookBot|cohere|Diffbot|YouBot|DuckAssistBot|MistralAI|Omgili|ImagesiftBot|Timpibot|PetalBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|python-requests|python-urllib|aiohttp|httpx|scrapy|curl\/|wget|Go-http-client|node-fetch|axios|okhttp|libwww|HeadlessChrome|PhantomJS|Playwright|Puppeteer|bot\b|crawler|spider|scraper)/i;
+const ROBOTS = "User-agent: *\nDisallow: /\n";
+const BUILD = "1.3.0-16";
 const KST = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const AR = "https://api.arsha.io";
 const getJ = async (env, k) => { const t = await env.MK.get(k); return t ? JSON.parse(t) : null; };
@@ -122,6 +124,14 @@ async function ensureBatch(env) {
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil((async () => { try { await collect(env); } catch (e) { await env.MK.put("err", String(e) + " @" + new Date().toISOString()); } try { await ensureBatch(env); } catch {} })()); },
   async fetch(req, env) {
+    const path0 = new URL(req.url).pathname, ua = req.headers.get("User-Agent") || "";
+    if (path0 === "/robots.txt") return new Response(ROBOTS, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+    if (!ua || AI_BOT.test(ua)) return new Response("Forbidden", { status: 403, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow, noarchive, noai, noimageai" } });   // AI 크롤러·스크레이퍼·자동화 도구 차단
+    const res = await this.handle(req, env);
+    const h = new Headers(res.headers); h.set("X-Robots-Tag", "noindex, nofollow, noarchive, noai, noimageai");
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+  },
+  async handle(req, env) {
     if (req.method === "OPTIONS") return J({});
     const url = new URL(req.url), path = url.pathname;
     if (req.method === "GET") {
