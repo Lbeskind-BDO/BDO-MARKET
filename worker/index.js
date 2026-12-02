@@ -45,7 +45,7 @@ async function verify(env, code, device, token) {
 
 const AI_BOT = /(GPTBot|ChatGPT|OAI-SearchBot|ClaudeBot|Claude-Web|anthropic|PerplexityBot|Perplexity|CCBot|Google-Extended|GoogleOther|Googlebot|Bingbot|Amazonbot|Applebot|Bytespider|ByteDance|Meta-External|FacebookBot|cohere|Diffbot|YouBot|DuckAssistBot|MistralAI|Omgili|ImagesiftBot|Timpibot|PetalBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|python-requests|python-urllib|aiohttp|httpx|scrapy|curl\/|wget|Go-http-client|node-fetch|axios|okhttp|libwww|HeadlessChrome|PhantomJS|Playwright|Puppeteer|bot\b|crawler|spider|scraper)/i;
 const ROBOTS = "User-agent: *\nDisallow: /\n";
-const BUILD = "1.3.0-16";
+const BUILD = "1.3.0-17";
 const KST = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const AR = "https://api.arsha.io";
 const getJ = async (env, k) => { const t = await env.MK.get(k); return t ? JSON.parse(t) : null; };
