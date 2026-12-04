@@ -70,12 +70,40 @@ def wheel(win):
     win.bind("<MouseWheel>", h, add="+")
     win.bind("<Enter>", lambda e: win.focus_set() if e.widget is win else None, add="+")
 
+POPS = []; _watch_on = {"v": False}
+
+def _activate(win):
+    """프레임리스 창도 진짜 활성 창이 되게 함 → 한글 입력(IME)이 이 창의 입력칸에 붙고, 클릭해도 뒤로 안 감"""
+    try:
+        import ctypes
+        hw = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        ctypes.windll.user32.SetForegroundWindow(hw)
+    except Exception: pass
+    try: win.focus_force()
+    except Exception: pass
+
 def front(win, parent):
-    """프로그램 창 바로 위에 항상 떠 있도록(소유 관계) 지정"""
-    try: win.transient(parent.winfo_toplevel())
-    except Exception: pass
-    try: win.lift()
-    except Exception: pass
+    """플로팅 창은 항상 프로그램 창 앞: 메인 창이 활성화되면 곧바로 다시 앞으로 올린다"""
+    root = parent.winfo_toplevel()
+    POPS.append(win)
+    win.lift(); win.after(60, lambda: _activate(win))
+    def click(e):
+        try:
+            f = win.focus_displayof()
+            if f is None or f.winfo_toplevel() is not win: _activate(win)
+        except Exception: _activate(win)
+    win.bind("<ButtonPress-1>", click, add="+")
+    def watch():
+        POPS[:] = [w for w in POPS if w.winfo_exists()]
+        if not POPS: _watch_on["v"] = False; return
+        try:
+            f = root.focus_displayof(); top = f.winfo_toplevel() if f else None
+        except Exception: top = None
+        if top is root:                                   # 포커스가 메인 창으로 넘어갔다 = 팝업이 뒤로 밀린 상황
+            for w in POPS: w.lift()
+            _activate(POPS[-1])
+        root.after(250, watch)
+    if not _watch_on["v"]: _watch_on["v"] = True; root.after(250, watch)
 
 def shell(parent, w, h, title, resizable=False, minsize=(760, 520)):
     """프레임리스 라운드 창. -> (win, body, titlebar)"""
@@ -449,7 +477,7 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     UNIT = {"price": "은화 (예: 10만, 1억)", "d1": "% (예: 5, -3)", "d7": "% (예: 10)", "stock": "개 (예: 100)", "value": "은화 (예: 10억, 5000만)"}
     def open_filter(k, x):
         close_pop()
-        pw = tk.Toplevel(win); pw.overrideredirect(True); pw.configure(bg=ACC); POP["w"] = pw; front(pw, win)
+        pw = tk.Toplevel(win); pw.overrideredirect(True); pw.configure(bg=ACC); POP["w"] = pw
         inn = tk.Frame(pw, bg=BG); inn.pack(padx=1, pady=1)
         tk.Label(inn, text=f"{LBL[k]} 필터", font=(F, 10, "bold"), bg=BG, fg=GOLD).pack(anchor="w", padx=14, pady=(12, 6))
         def field(label, init):
