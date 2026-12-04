@@ -510,7 +510,6 @@ class BDOTerminalApp:
         body = tk.Frame(_cv, bg=_mu.BG); _bid = _cv.create_window((0, 0), window=body, anchor="nw")
         _cv.bind("<Configure>", lambda e: _cv.itemconfigure(_bid, width=e.width - 4))
         body.bind("<Configure>", lambda e: _cv.configure(scrollregion=_cv.bbox("all")))
-        win.bind("<MouseWheel>", lambda e: _cv.yview_scroll(-1 if e.delta > 0 else 1, "units")); _cv.bind_all("<MouseWheel>", lambda e: _cv.yview_scroll(-1 if e.delta > 0 else 1, "units"))
         FN = ("Malgun Gothic", 10); FB = ("Malgun Gothic", 10, "bold")
         def render(*_):
             for w in body.winfo_children(): w.destroy()
@@ -1297,6 +1296,7 @@ class BDOTerminalApp:
         else: self.bs_quote_label.config(text="앗... 적자 매도라니. 파트너, 이번 투자는 실패야...")
 
         receipt_win = tk.Toplevel(self.root)
+        _mu.front(receipt_win, self.root)
         receipt_win.title("정산 영수증")
         rw, rh = S(450), S(620)
         receipt_win.geometry(f"{rw}x{rh}")
@@ -1806,6 +1806,31 @@ class BDOTerminalApp:
             self.root.geometry(f"{max(S(1280), w0 + e.x_root - x0)}x{max(S(760), h0 + e.y_root - y0)}")
         self.grip.bind("<B1-Motion>", do_resize)
         self.grip.bind("<ButtonRelease-1>", lambda e: self.apply_rounded_corners(self.root))
+        # 상하좌우 가장자리·모서리 크기 조절 (오른쪽 아래 ◢ 외에)
+        T, C = S(4), S(10); self._edges = []
+        def edge(side, cur, **pl):
+            f = tk.Frame(self.root, bg=BDO_BG, cursor=cur); f.place(**pl); f.lift(); self._edges.append(f)
+            def press(e): self._es = (e.x_root, e.y_root, self.root.winfo_x(), self.root.winfo_y(), self.root.winfo_width(), self.root.winfo_height())
+            def move(e):
+                if self._max_geo: return
+                x0, y0, X, Y, W, H = self._es; dx, dy = e.x_root - x0, e.y_root - y0
+                w, h, x, y = W, H, X, Y
+                if "e" in side: w = max(S(1280), W + dx)
+                if "s" in side: h = max(S(760), H + dy)
+                if "w" in side: w = max(S(1280), W - dx); x = X + (W - w)
+                if "n" in side: h = max(S(760), H - dy); y = Y + (H - h)
+                self.root.geometry(f"{w}x{h}+{x}+{y}")
+            f.bind("<ButtonPress-1>", press); f.bind("<B1-Motion>", move)
+            f.bind("<ButtonRelease-1>", lambda e: self.apply_rounded_corners(self.root))
+            return f
+        edge("n", "sb_v_double_arrow", x=C, y=0, relwidth=1, width=-2 * C, height=T)
+        edge("s", "sb_v_double_arrow", x=C, rely=1, y=-T, relwidth=1, width=-C - S(22), height=T)
+        edge("w", "sb_h_double_arrow", x=0, y=C, relheight=1, height=-C - S(22), width=T)
+        edge("e", "sb_h_double_arrow", relx=1, x=-T, y=C, relheight=1, height=-C - S(22), width=T)
+        edge("nw", "size_nw_se", x=0, y=0, width=C, height=C)
+        edge("ne", "size_ne_sw", relx=1, x=-C, y=0, width=C, height=C)
+        edge("sw", "size_ne_sw", x=0, rely=1, y=-C, width=C, height=C)
+        self.root.after(800, lambda: [w.lift() for w in self._edges])
         self._rc_size = (0, 0); self._rc_job = None
         def on_cfg(e):                                   # 크기가 바뀔 때마다 둥근 모서리 영역을 새 크기로 다시 적용(안 하면 옛 크기에서 잘림)
             if e.widget is not self.root: return

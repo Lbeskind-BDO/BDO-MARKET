@@ -51,11 +51,38 @@ class DarkScroll(tk.Canvas):
     def _move(self, e):
         h = max(self.winfo_height(), 1); self.cmd("moveto", (e.y - self._d) / h)
 
+def wheel(win):
+    """플로팅 창 어디서든 마우스 휠로 스크롤: 포인터 아래 위젯의 가장 가까운 스크롤 캔버스를 움직인다"""
+    def h(e):
+        try:
+            w = win.winfo_containing(e.x_root, e.y_root) or e.widget
+            if w is None or w.winfo_toplevel() is not win: return
+            if w.winfo_class() in ("Text", "Listbox", "Treeview", "TCombobox"): return
+            if w.winfo_class() == "Canvas" and w.bind("<MouseWheel>"): return          # 자체 핸들러가 이미 처리
+            c = w
+            while c is not None and c is not win:
+                if c.winfo_class() == "Canvas" and str(c.cget("yscrollcommand")): break
+                c = c.master
+            else: return
+            if c is None or c is win: return
+            c.yview_scroll(-3 if e.delta > 0 else 3, "units")
+        except Exception: pass
+    win.bind("<MouseWheel>", h, add="+")
+    win.bind("<Enter>", lambda e: win.focus_set() if e.widget is win else None, add="+")
+
+def front(win, parent):
+    """프로그램 창 바로 위에 항상 떠 있도록(소유 관계) 지정"""
+    try: win.transient(parent.winfo_toplevel())
+    except Exception: pass
+    try: win.lift()
+    except Exception: pass
+
 def shell(parent, w, h, title, resizable=False, minsize=(760, 520)):
     """프레임리스 라운드 창. -> (win, body, titlebar)"""
     from bdo_dpi import S
     w, h = S(w), S(h); minsize = (S(minsize[0]), S(minsize[1]))
     win = tk.Toplevel(parent); win.overrideredirect(True); win.configure(bg=LINE)
+    front(win, parent); wheel(win)
     try: x = parent.winfo_x() + (parent.winfo_width() - w) // 2; y = parent.winfo_y() + (parent.winfo_height() - h) // 2
     except Exception: x = y = 80
     # 부모가 있는 모니터 안에 두고(음수 좌표 = 왼쪽 모니터도 그대로), 마지막으로 닫은 위치/크기가 있으면 복원
@@ -422,7 +449,7 @@ def open_market_window(app, on_add, on_remove=None, tab="browse"):
     UNIT = {"price": "은화 (예: 10만, 1억)", "d1": "% (예: 5, -3)", "d7": "% (예: 10)", "stock": "개 (예: 100)", "value": "은화 (예: 10억, 5000만)"}
     def open_filter(k, x):
         close_pop()
-        pw = tk.Toplevel(win); pw.overrideredirect(True); pw.configure(bg=ACC); POP["w"] = pw
+        pw = tk.Toplevel(win); pw.overrideredirect(True); pw.configure(bg=ACC); POP["w"] = pw; front(pw, win)
         inn = tk.Frame(pw, bg=BG); inn.pack(padx=1, pady=1)
         tk.Label(inn, text=f"{LBL[k]} 필터", font=(F, 10, "bold"), bg=BG, fg=GOLD).pack(anchor="w", padx=14, pady=(12, 6))
         def field(label, init):
