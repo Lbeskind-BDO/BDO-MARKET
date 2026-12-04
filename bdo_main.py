@@ -902,6 +902,9 @@ class BDOTerminalApp:
         tk.Button(self.bs_dialog_frame, text=" ↻ ", font=("Malgun Gothic", 12, "bold"), bg="#000000", fg=BDO_GOLD_LIGHT, activebackground=BDO_BORDER, activeforeground="white", relief="flat", cursor="hand2", command=lambda: self.start_manual_analysis(True)).pack(side="right")
         _mu.tip(self.bs_dialog_frame.winfo_children()[-1], "저장된 분석을 무시하고 연구소 소식을 처음부터 다시 분석합니다")
 
+        self.news_fold_btn = tk.Button(self.bs_dialog_frame, text=" ▾ 접기 ", font=("Malgun Gothic", 12, "bold"), bg="#000000", fg=BDO_GOLD_LIGHT, activebackground=BDO_BORDER, activeforeground="white", relief="flat", cursor="hand2", command=lambda: self._news_show(not self.result_container.winfo_ismapped()))
+        self.news_fold_btn.pack(side="right", padx=(2, 2))
+        _mu.tip(self.news_fold_btn, "최신 연구소 소식 분석 내용을 접거나 펼칩니다")
         self.result_container = tk.Frame(self.top_panel, bg=BDO_PANEL_BG)
         self.result_container.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
@@ -1489,7 +1492,7 @@ class BDOTerminalApp:
         user_key = ""
         if not (core.load_cfg().get("ai_proxy_url") or ver.AI_PROXY_URL or core.load_cfg().get("gemini_key")):
             _mu.info(self.root, "AI 설정 없음", "AI 서버 주소가 설정되지 않았습니다. 관리자에게 문의하세요."); return
-        self.analyze_btn.config(state=tk.DISABLED, text=" 기운 모으는 중... ")
+        self.analyze_btn.config(state=tk.DISABLED, text=" 기운 모으는 중... "); self._news_show(True)
         for w in self.result_container.winfo_children(): w.destroy()
         tk.Label(self.result_container, text="[시스템] 흑정령이 연구소를 터는 중...", bg=BDO_PANEL_BG, fg=BDO_TEXT, font=("Malgun Gothic", 12)).pack(pady=10)
         threading.Thread(target=self.run_analysis, args=(user_key, force), daemon=True).start()
@@ -1582,7 +1585,16 @@ class BDOTerminalApp:
         finally:
             self.root.after(0, lambda: self.analyze_btn.config(state=tk.NORMAL, text=" ✦ 최신 연구소 소식 분석 "))
 
+    def _news_show(self, show):
+        """분석 결과 영역 접기/펼치기 (접으면 차트 영역이 넓어짐)"""
+        try:
+            if show and not self.result_container.winfo_ismapped(): self.result_container.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+            elif not show and self.result_container.winfo_ismapped(): self.result_container.pack_forget()
+            self.news_fold_btn.config(text=" ▾ 접기 " if show else " ▸ 펼치기 ")
+        except Exception: pass
+
     def build_news_ui(self, raw, src=""):
+        self._news_show(True)
         for w in self.result_container.winfo_children(): w.destroy()
         if src: tk.Label(self.result_container, text=f"📰 {src}", font=("Malgun Gothic", 10), bg=BDO_PANEL_BG, fg="#888888", anchor="w").pack(fill="x", pady=(0, 3))
         n = 0
